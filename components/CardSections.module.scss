@@ -1,0 +1,166 @@
+@use "tokens" as *;
+
+.groups.groups {
+  color: #484b5e;
+  letter-spacing: -0.1px;
+  font-size: 12px;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+  .section {
+    border-top: 1px solid #eeeff4;
+    &:last-child {
+      background: #fafafe;
+    }
+  }
+  .line,
+  .details {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .line {
+    height: 25px;
+    padding: 0 8px;
+    button {
+      font-size: 12px;
+      padding: 3px 4px;
+      gap: 5px;
+      border-radius: 5px;
+      height: 22px;
+      font-weight: 560;
+      &:hover,
+      &:focus-visible {
+        color: $accent;
+        background: $wash;
+      }
+    }
+    .heading {
+      padding-left: 1px;
+      svg:first-child {
+        width: 12px;
+        color: #898ba1;
+      }
+      &[aria-expanded="true"] {
+        color: $ink;
+        svg:first-child {
+          transform: rotate(90deg);
+        }
+      }
+      svg + svg {
+        color: var(--c);
+      }
+      small {
+        font-size: 11px;
+        font-weight: 490;
+        color: #777b90;
+      }
+    }
+    .plus {
+      color: #65687d;
+      svg {
+        width: 15px;
+        height: 15px;
+        stroke-width: 2;
+      }
+    }
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  .summary {
+    flex: 1;
+    text-align: right;
+    font-size: 11.5px;
+    color: #797d90;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+    min-height: 14px;
+  }
+  .details {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 3px 15px 8px 24px;
+    overflow: auto;
+    max-height: 135px;
+    overscroll-behavior: contain;
+    small {
+      font-size: 11.5px;
+    }
+    input,
+    textarea {
+      font-size: 13px;
+      margin: 2px;
+    }
+    textarea {
+      height: 70px;
+    }
+    button:hover {
+      color: $accent;
+      background: $wash;
+    }
+  }
+  .chip,
+  .value {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 5px;
+    font-size: 12px;
+    background: #f2f3f8;
+    padding: 4px 7px;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    b {
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+  }
+  .value {
+    width: 100%;
+    justify-content: space-between;
+    background: #f7f8fc;
+    strong {
+      font-weight: 570;
+    }
+    span {
+      text-align: right;
+    }
+  }
+  .readLabel {
+    width: 100%;
+  }
+  .manage {
+    padding: 3px 5px;
+    font-size: 11.5px;
+    color: $accent;
+  }
+}
+.choices.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: -8px;
+  max-height: 124px;
+  overflow: auto;
+  &:empty {
+    display: none;
+  }
+  button {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 5px 9px;
+    background: #f4f5fa;
+    &:hover {
+      color: $accent;
+      background: $wash;
+    }
+  }
+}

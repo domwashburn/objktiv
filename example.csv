@@ -1,0 +1,11 @@
+id,name,definition,actions,views,access,section,icon,x,y,parent,label,accessBy
+1,Workspace,A shared space for organizing files and collaborating with others.,"Create, Rename, Manage","Dashboard, Switcher",Members,Workspace,PanelsTopLeft,380,0,,,Attributes
+2,Folder,A container for organizing files and other folders.,"Create, Move, Share","Grid, List, Tree",Members,Content,Folder,0,270,1,contains,Attributes
+3,File,A document or media item stored in the workspace.,"Upload, Edit, Share","Preview, Grid, List, Detail",Members,Content,FileText,380,270,1,stores,Attributes
+4,Team,A group of people with shared access to workspace content.,"Create, Invite, Manage","Directory, Detail",Admins,People,Users,760,270,1,includes,Roles
+5,Shared link,A URL that grants access to a specific file or folder.,"Copy, Edit, Revoke","Share dialog, Link list",Anyone,Sharing,Link2,0,540,2,shared via,Roles
+6,Version,A saved revision of a file that can be viewed or restored.,"Preview, Restore, Delete","History, Compare",Editors,Content,History,380,540,3,has,Roles
+7,Member,A person with a role and permissions in the workspace.,"Invite, Edit role, Remove","Profile, Directory",Admins,People,UserRound,760,540,4,includes,Roles
+8,Comment,A message attached to a file or a specific revision.,"Post, Reply, Resolve","Thread, Annotation",Members,Activity,MessageCircle,380,930,6,has,Roles
+9,Permission,A rule that defines what a member can do with shared content.,"Grant, Change, Revoke","Access list, Role editor",Admins,Sharing,ShieldCheck,760,930,7,holds,Roles
+10,Download,A copy of shared content saved to a local device.,"Start, Cancel, Retry","Transfer list",Anyone,Activity,Download,0,930,5,allows,Roles

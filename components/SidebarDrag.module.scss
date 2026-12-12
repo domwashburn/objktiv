@@ -1,0 +1,98 @@
+@use "tokens" as *;
+.overlay.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+  > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    position: absolute;
+    background: #202133;
+    box-shadow: 0 8px 28px #11102e44;
+    color: #fafaff;
+    font-size: 12px;
+    font-weight: 550;
+    border: 1px solid #51546a;
+    padding: 9px 11px;
+    max-width: min(288px, 94vw);
+    border-radius: 9px;
+    svg {
+      width: 15px;
+      height: 15px;
+      color: #55edf4;
+    }
+    span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+:global {
+  [data-sidebar-list] {
+    user-select: none;
+    overscroll-behavior: contain;
+    [data-move-section],
+    [data-rail-item] {
+      cursor: grab;
+    }
+    [data-dragging] {
+      cursor: grabbing;
+      opacity: 0.66;
+    }
+    [data-drop],
+    [data-group-name] {
+      position: relative;
+    }
+    [data-drop="before"]::before,
+    [data-drop="after"]::after {
+      content: "";
+      position: absolute;
+      left: 1px;
+      right: 2px;
+      height: 2px;
+      border-radius: 3px;
+      background: #3ee4ed;
+      box-shadow: 0 0 7px #00f9ff61;
+      pointer-events: none;
+      z-index: 3;
+    }
+    [data-drop="before"]::before {
+      top: -1px;
+    }
+    [data-drop="after"]::after {
+      bottom: -1px;
+    }
+    [data-drop="inside"] {
+      border-radius: 8px;
+      background: #00e6ff15;
+      box-shadow: inset 0 0 0 1px #36d6dd;
+    }
+    [data-empty-drop="true"] {
+      display: none;
+    }
+    &:has([data-dragging="object"]) [data-empty-drop="true"] {
+      display: block;
+    }
+  }
+  [data-connect-id][data-dragging="link"],
+  [data-connect-id][data-drop="link"] {
+    cursor: crosshair;
+    opacity: 1;
+    outline: 2px solid #14cadc;
+    outline-offset: 1px;
+  }
+  aside button[data-rail-item][data-drop="link"],
+  aside button[data-rail-item][data-dragging="link"] {
+    background: #103e4c;
+    color: #fff;
+  }
+}

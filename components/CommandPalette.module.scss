@@ -1,0 +1,168 @@
+@use "tokens" as *;
+.palette.palette {
+  position: fixed;
+  inset: 0;
+  margin: min(13dvh, 110px) auto auto;
+  padding: 0;
+  width: min(590px, 95vw);
+  max-width: none;
+  max-height: min(77dvh, 564px);
+  overflow: hidden;
+  border: 1px solid #e0deec;
+  border-radius: 15px;
+  box-shadow:
+    0 24px 90px #0e103838,
+    0 4px 14px #0e10381f;
+  background: white;
+  color: $ink;
+  font-size: 14px;
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  &::backdrop {
+    background: #13132852;
+    backdrop-filter: blur(2px);
+  }
+  .bar,
+  footer {
+    display: flex;
+    align-items: center;
+    flex: none;
+  }
+  .bar {
+    gap: 12px;
+    padding: 0 14px 0 19px;
+    height: 62px;
+    border-bottom: 1px solid $line;
+    > svg {
+      width: 20px;
+      height: 20px;
+      color: $accent;
+    }
+    input {
+      flex: 1;
+      border: 0;
+      padding: 0;
+      font-size: 16px;
+      outline: none;
+      &::placeholder {
+        color: #818396;
+      }
+    }
+    button {
+      padding: 4px;
+      color: $muted;
+    }
+    button svg {
+      display: none;
+    }
+  }
+  kbd {
+    border: 1px solid $line;
+    border-radius: 5px;
+    padding: 2px 5px;
+    font:
+      500 11px "Inter Variable",
+      sans-serif;
+    background: #f8f8fa;
+  }
+  .list {
+    padding: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 8px;
+    h3 {
+      color: $muted;
+      margin: 12px 12px 6px;
+      font-size: 12px;
+      font-weight: 590;
+      &:first-child {
+        margin-top: 6px;
+      }
+    }
+    button {
+      width: 100%;
+      font-weight: 490;
+      min-height: 40px;
+      gap: 11px;
+      padding-inline: 12px;
+      background: none;
+      > svg:first-child {
+        color: $muted;
+      }
+      mark {
+        font-weight: 660;
+        color: #5024c4;
+        background: none;
+      }
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: left;
+        margin-right: auto;
+        min-width: 0;
+        small {
+          display: block;
+          margin-top: 3px;
+        }
+      }
+      small {
+        font-weight: 440;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      > small {
+        max-width: 34%;
+        flex: none;
+      }
+      &[aria-selected="true"] {
+        background: $wash;
+        color: #391994;
+        > svg {
+          color: $accent;
+        }
+      }
+    }
+  }
+  .empty {
+    padding: 36px 0 52px;
+    text-align: center;
+    color: $muted;
+  }
+  footer {
+    gap: 5px;
+    padding: 11px 18px;
+    border-top: 1px solid $line;
+    background: #fafafc;
+    font-size: 12px;
+    color: $muted;
+    span {
+      font-weight: 540;
+      margin-right: auto;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+    kbd:last-of-type {
+      margin-left: 10px;
+    }
+  }
+  @media (max-width: 540px) {
+    margin-top: 5dvh;
+    max-height: 86dvh;
+    .bar {
+      padding-inline: 10px;
+      gap: 7px;
+      button svg {
+        display: block;
+      }
+      kbd {
+        display: none;
+      }
+    }
+    footer {
+      display: none;
+    }
+  }
+}

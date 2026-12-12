@@ -1,0 +1,793 @@
+@use "tokens" as *;
+.dialog.dialog {
+  width: min(962px, 94vw);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  color: $ink;
+  font: inherit;
+  font-size: 13px;
+  &::backdrop {
+    background: rgba(22, 21, 41, 0.41);
+    backdrop-filter: blur(2px);
+  }
+  .shell {
+    border: 1px solid #dadbe8;
+    border-radius: 16px;
+    box-shadow:
+      0 25px 100px #0e0d2b35,
+      0 5px 18px #0e0d2b15;
+    background: white;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    max-height: min(91dvh, 840px);
+  }
+  .trail {
+    position: relative;
+    z-index: 1;
+    height: 44px;
+    margin-bottom: 10px;
+    padding: 5px 8px;
+    border: 1px solid #ffffff36;
+    border-radius: 12px;
+    color: #f1f0ff;
+    background: #1d1d30f5;
+    box-shadow: 0 4px 14px #19183120;
+    gap: 4px;
+    i {
+      margin: 0 5px 0 2px;
+      background: #ffffff3d;
+    }
+    > svg,
+    .step > svg,
+    .separator svg {
+      width: 14px;
+      color: #a1a1bc;
+    }
+    .separator {
+      position: relative;
+      flex: none;
+      margin-inline: -4px;
+      > [role="img"] {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 28px;
+        cursor: help;
+        border-radius: 6px;
+      }
+      &:hover,
+      &:focus-within {
+        background: #ffffff19;
+        border-radius: 6px;
+        svg {
+          color: white;
+        }
+      }
+    }
+    .relationshipTip {
+      position: absolute;
+      left: calc(50% + var(--tip-shift, 0px));
+      top: calc(100% + 14px);
+      transform: translateX(-50%);
+      width: max-content;
+      max-width: min(264px, 84vw);
+      padding: 6px 10px;
+      border-radius: 7px;
+      color: white;
+      background: #202033;
+      box-shadow:
+        0 3px 12px #10102830,
+        inset 0 0 0 1px #ffffff20;
+      font-size: 12px;
+      font-weight: 520;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+      &::before {
+        content: "";
+        position: absolute;
+        left: calc(50% - var(--tip-shift, 0px));
+        top: 0;
+        width: 8px;
+        height: 8px;
+        background: inherit;
+        transform: translate(-50%, -50%) rotate(45deg);
+      }
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -14px 0 100%;
+      }
+      &[data-above] {
+        top: auto;
+        bottom: calc(100% + 14px);
+        &::before {
+          top: 100%;
+        }
+        &::after {
+          inset: 100% 0 -14px;
+        }
+      }
+    }
+    .step {
+      display: contents;
+    }
+    .back,
+    .more {
+      padding: 6px;
+      flex: none;
+    }
+    .more {
+      anchor-name: --earlier-records;
+    }
+    button:enabled:hover {
+      color: white;
+      background: #ffffff19;
+    }
+    .crumb[aria-current] {
+      background: white;
+      color: $ink;
+      font-weight: 620;
+    }
+    + .shell {
+      max-height: min(100dvh - 86px, 840px);
+    }
+  }
+  .trail .crumb {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 0 1 auto;
+    padding: 5px 9px 5px 6px;
+    border-radius: 7px;
+    gap: 7px;
+    font-size: 13px;
+    .mark {
+      width: 21px;
+      height: 21px;
+      border-radius: 5px;
+      svg {
+        width: 14px;
+        height: 14px;
+      }
+    }
+    .crumbName {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+  .trail .ancestors {
+    position: fixed;
+    position-anchor: --earlier-records;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    margin: 8px 0 0;
+    width: min(276px, 89vw);
+    padding: 6px;
+    border-radius: 11px;
+    border: 1px solid $line;
+    box-shadow: 0 12px 48px #27204233;
+    color: $ink;
+    background: white;
+    overflow: auto;
+    max-height: 55dvh;
+    .crumb {
+      width: 100%;
+      &:enabled:hover {
+        color: $ink;
+        background: $wash;
+      }
+    }
+    @supports not (top: anchor(bottom)) {
+      inset: 0;
+      margin: auto;
+    }
+  }
+  .top,
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+  }
+  .top {
+    height: 54px;
+    padding: 0 18px 0 26px;
+    border-bottom: 1px solid $line;
+    color: $muted;
+    button {
+      padding: 6px;
+    }
+    strong,
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    strong {
+      font-size: 13px;
+      font-weight: 565;
+      white-space: nowrap;
+    }
+    .nav {
+      margin-left: auto;
+      gap: 3px;
+      span {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+    }
+  }
+  .actions {
+    border-top: 1px solid $line;
+    min-height: 66px;
+    padding: 12px 22px;
+    > span {
+      color: $muted;
+      margin-right: auto;
+      font-size: 12px;
+    }
+    button {
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 550;
+    }
+    .save {
+      color: white;
+      background: $accent;
+      box-shadow: inset 0 0 0 1px #10024f14;
+    }
+    .save:enabled:hover {
+      background: #5020d9;
+    }
+    .discard {
+      color: white;
+      background: #bb2752;
+    }
+  }
+  .content {
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-auto-rows: max-content;
+    min-height: 0;
+  }
+  .body,
+  .properties,
+  .reference,
+  .related,
+  .readers,
+  .colors {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .body {
+    padding: 24px 30px 28px;
+    gap: 19px;
+    min-height: min-content;
+  }
+  .properties {
+    padding: 27px 24px;
+    gap: 16px;
+    background: #f8f9fc;
+    border-left: 1px solid $line;
+    hr {
+      margin: 3px 0;
+    }
+  }
+  label,
+  .legend,
+  .colors > strong,
+  .readers > span {
+    font-weight: 570;
+    font-size: 13px;
+    color: #39394d;
+  }
+  label,
+  .readers,
+  .colors {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
+  .properties label,
+  .readers > span {
+    font-size: 12px;
+    color: #50516a;
+  }
+  label span,
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  label svg,
+  .legend svg {
+    width: 15px;
+    height: 15px;
+    color: $muted;
+  }
+  input,
+  textarea,
+  select {
+    padding: 8px 10px;
+    line-height: 1.45;
+    width: 100%;
+    min-width: 0;
+    color: $ink;
+    font-size: 13px;
+    font-weight: 425;
+    border-color: #dfe0e9;
+    &::placeholder {
+      color: #83879d;
+    }
+    &:hover {
+      border-color: #c5c6d5;
+    }
+    &:focus {
+      border-color: $accent;
+      outline: 3px solid #612bf51b;
+    }
+  }
+  select {
+    cursor: pointer;
+  }
+  textarea {
+    field-sizing: content;
+    max-height: 190px;
+    resize: vertical;
+    min-height: 64px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .hero {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    > input {
+      color: $ink;
+      font-size: 25px;
+      font-weight: 675;
+      letter-spacing: -0.8px;
+      line-height: 1.2;
+      padding: 6px 8px;
+      border-color: transparent;
+      &:hover {
+        background: #fafafe;
+        border-color: $line;
+      }
+      &:focus {
+        border-color: #dcd6fd;
+        outline: none;
+      }
+    }
+    .mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      svg {
+        width: 23px;
+        height: 23px;
+        stroke-width: 2;
+      }
+    }
+  }
+  .mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 29px;
+    height: 29px;
+    border-radius: 7px;
+    color: $accent;
+    background: color-mix(in srgb, currentColor 10%, white);
+    svg {
+      color: inherit;
+      width: 16px;
+      height: 16px;
+    }
+  }
+  .appearance > button {
+    padding: 0;
+    gap: 1px;
+    anchor-name: --object-icon;
+    > svg {
+      color: $muted;
+      width: 12px;
+    }
+  }
+  .palette,
+  .colors {
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    div button,
+    input {
+      width: 29px;
+      height: 29px;
+      justify-content: center;
+      padding: 3px;
+    }
+    [aria-pressed="true"] {
+      background: $wash;
+      color: $accent;
+      outline: 2px solid $accent;
+      outline-offset: 1px;
+    }
+  }
+  .palette {
+    position: fixed;
+    position-anchor: --object-icon;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    margin: 6px 0 0;
+    padding: 14px;
+    position-try-fallbacks: flip-block, flip-inline;
+    width: min(302px, 89vw);
+    border: 1px solid $line;
+    border-radius: 11px;
+    box-shadow: 0 12px 48px #27204222;
+    color: $ink;
+    max-height: 65dvh;
+    overflow: auto;
+    > div {
+      margin: 10px 0 14px;
+    }
+    > div:last-child {
+      margin-bottom: 0;
+    }
+    @supports not (top: anchor(bottom)) {
+      inset: 0;
+      margin: auto;
+    }
+  }
+  .hint {
+    color: #945111;
+    margin-top: -10px;
+  }
+  .pair,
+  .endpoints {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .pair textarea {
+    flex: 1;
+  }
+  .related {
+    gap: 6px;
+  }
+  .legend {
+    margin-bottom: 2px;
+    small {
+      color: $muted;
+      font-size: 12px;
+      font-weight: 480;
+    }
+    button {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 560;
+      color: $accent;
+      gap: 4px;
+      svg {
+        color: inherit;
+      }
+      &:hover {
+        background: $wash;
+      }
+    }
+  }
+  .link,
+  .empty,
+  .connect,
+  .example,
+  .endpoint > button {
+    display: flex;
+    align-items: center;
+    border: 1px solid $line;
+    border-radius: 8px;
+  }
+  .link {
+    padding: 3px 6px 3px 4px;
+    gap: 2px;
+    &:hover {
+      border-color: #d1ccf6;
+      background: #fbfaff;
+    }
+    > button {
+      color: $muted;
+      padding: 7px;
+      > svg {
+        width: 15px;
+        height: 15px;
+      }
+      &:last-child:hover {
+        color: #b21e4f;
+        background: #ffeafa;
+      }
+    }
+    .follow {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      gap: 10px;
+      padding: 4px 7px;
+      &:hover {
+        background: $wash;
+      }
+      .phrase {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.5;
+        strong {
+          font-weight: 610;
+          color: $ink;
+        }
+      }
+      > svg {
+        margin-left: auto;
+      }
+    }
+  }
+  .empty {
+    justify-content: center;
+    color: $muted;
+    border-style: dashed;
+    padding: 13px;
+    white-space: normal;
+  }
+  .connect {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px;
+    gap: 7px;
+    border-color: #cfc6ff;
+    background: #fbfaff;
+    .sentence,
+    .search {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .sentence {
+      strong {
+        max-width: 29%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 570;
+      }
+      input {
+        min-width: 80px;
+        flex: 1;
+      }
+      button {
+        padding: 4px;
+      }
+    }
+    .search {
+      position: relative;
+      svg {
+        position: absolute;
+        left: 10px;
+        color: $muted;
+      }
+      input {
+        padding-left: 34px;
+      }
+    }
+    button {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+    }
+    .createLink {
+      color: $accent;
+      font-weight: 570;
+    }
+    .options {
+      max-height: 160px;
+      overflow: auto;
+      button {
+        width: 100%;
+        padding: 5px;
+        small {
+          margin-left: auto;
+        }
+      }
+    }
+  }
+  .readers div {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    span {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+      background: #edf0f6;
+      border-radius: 5px;
+      padding: 4px 7px;
+      b {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+      }
+    }
+  }
+  .reference {
+    gap: 9px;
+    a,
+    button {
+      font-size: 12px;
+      font-weight: 530;
+      color: $muted;
+    }
+    a {
+      color: $accent;
+    }
+    div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    img {
+      max-width: 100%;
+      max-height: 205px;
+      object-fit: contain;
+      border-radius: 7px;
+    }
+  }
+  .endpoints {
+    grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    .endpoint {
+      min-width: 0;
+    }
+    .endpoint > button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 11px;
+      strong {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      > svg {
+        margin-left: auto;
+      }
+    }
+  }
+  .example {
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 17px;
+    overflow-wrap: anywhere;
+    background: #f9fafc;
+    span {
+      color: $muted;
+    }
+  }
+  .colors div button {
+    color: white;
+  }
+  @media (max-width: 790px) {
+    .shell {
+      max-height: 94dvh;
+    }
+    .content {
+      display: block;
+    }
+    .body,
+    .properties {
+      padding: 18px;
+      gap: 14px;
+    }
+    .properties {
+      border: 0;
+      border-top: 1px solid $line;
+    }
+    .top {
+      padding: 0 10px 0 14px;
+      gap: 3px;
+      strong {
+        font-size: 12px;
+        gap: 4px;
+      }
+      .nav {
+        gap: 0;
+        i {
+          display: none;
+        }
+      }
+    }
+    .actions {
+      padding: 10px;
+      min-height: 54px;
+      gap: 4px;
+      button {
+        padding: 9px 10px;
+      }
+    }
+    .hero > input {
+      font-size: 21px;
+    }
+    .endpoints {
+      grid-template-columns: 1fr;
+    }
+    .endpoints > button {
+      justify-self: center;
+      transform: rotate(90deg);
+    }
+  }
+  @media (max-width: 500px) {
+    .trail {
+      gap: 1px;
+      padding-inline: 4px;
+      .crumb {
+        padding-inline: 5px;
+        font-size: 12px;
+        gap: 4px;
+      }
+      .ancestors {
+        inset-inline: 0;
+        margin-inline: auto;
+      }
+    }
+    .pair {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .top strong > svg {
+      display: none;
+    }
+    @media (max-width: 395px) {
+      .top .nav span {
+        display: none;
+      }
+    }
+    .link .follow {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      gap: 1px 8px;
+      .mark {
+        grid-row: span 2;
+      }
+      strong {
+        max-width: 100%;
+      }
+      > svg {
+        display: none;
+      }
+    }
+    .body,
+    .properties {
+      padding: 15px;
+    }
+    .legend {
+      font-size: 12px;
+      gap: 4px;
+    }
+    .actions span {
+      font-size: 11px;
+    }
+  }
+}

@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Objectify · Workspace review</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #efeff4;
+        color: #181925;
+        font:
+          14px -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+      }
+      header,
+      section,
+      footer,
+      .compare,
+      nav {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        padding: 0 3.3vw;
+        gap: 12px;
+        height: 66px;
+        color: #fff;
+        background: #181925;
+      }
+      header img {
+        width: 27px;
+        filter: brightness(1.35);
+      }
+      header strong {
+        font-size: 20px;
+        letter-spacing: -0.9px;
+      }
+      header span {
+        color: #bbbcca;
+        border-left: 1px solid #ffffff36;
+        padding-left: 16px;
+        margin-left: 8px;
+      }
+      header a {
+        color: #7ceee0;
+        margin-left: auto;
+        text-decoration: none;
+        font-weight: 550;
+      }
+      main {
+        margin: 0 auto;
+        padding: 20px 3.3vw 25px;
+        max-width: 1780px;
+      }
+      nav {
+        gap: 6px;
+        overflow: auto;
+        padding-bottom: 14px;
+        border-bottom: 1px solid #d4d5dd;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        background: transparent;
+        color: #515368;
+        padding: 9px 12px;
+        font: inherit;
+        font-weight: 540;
+        border-radius: 7px;
+        white-space: nowrap;
+      }
+      button:hover {
+        background: #e1e1ed;
+      }
+      nav button[aria-pressed="true"] {
+        background: #232337;
+        color: white;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #009ace;
+      }
+      section,
+      footer {
+        justify-content: space-between;
+        gap: 18px;
+      }
+      section {
+        margin: 20px 0;
+      }
+      h1 {
+        font-size: clamp(20px, 1.9vw, 30px);
+        margin: 0;
+        letter-spacing: -0.8px;
+        line-height: 1.1;
+      }
+      p {
+        color: #505266;
+        line-height: 1.5;
+        margin: 6px 0 0;
+        max-width: 86ch;
+      }
+      .compare:not([hidden]) {
+        background: #dddee8;
+        border-radius: 10px;
+        padding: 4px;
+        gap: 3px;
+      }
+      [hidden] {
+        display: none;
+      }
+      .compare button[aria-pressed="true"] {
+        background: white;
+        color: #4d16cc;
+        box-shadow: 0 1px 3px #18192520;
+      }
+      figure {
+        display: flex;
+        margin: 0;
+        justify-content: center;
+        gap: 2.8vw;
+      }
+      figure a {
+        min-width: 0;
+      }
+      figure img {
+        max-width: 100%;
+        max-height: max(410px, calc(100dvh - 322px));
+        display: block;
+        border-radius: 10px;
+        box-shadow:
+          0 0 0 1px #12122a15,
+          0 10px 36px #19194212;
+      }
+      footer {
+        color: #5a5b70;
+        margin-top: 22px;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      footer span:last-child {
+        text-align: right;
+      }
+      @media (max-width: 780px) {
+        header span {
+          display: none;
+        }
+        section,
+        footer {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 10px;
+        }
+        footer span:last-child {
+          text-align: left;
+        }
+        main {
+          padding-inline: 4vw;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="../identity.svg" alt="" /><strong>Objectify</strong
+      ><span>Workspace review</span><a href="../">Open app ↗</a>
+    </header>
+    <main>
+      <nav aria-label="Review screens"></nav>
+      <section>
+        <div aria-live="polite">
+          <h1></h1>
+          <p></p>
+        </div>
+        <div class="compare" role="group" aria-label="Version">
+          <button>Before</button><button>After</button>
+        </div>
+      </section>
+      <figure></figure>
+      <footer>
+        <span
+          >Captured in Chromium with the sample and a blank model. Keyboard and
+          pointer checks passed. Screen reader and touch testing remain
+          open.</span
+        ><span
+          >Use ← and → to browse. Select a screenshot to open it at full
+          size.</span
+        >
+      </footer>
+    </main>
+    <script>
+      const pages = [
+        [
+          "Canvas",
+          "1. Map the objects",
+          "Follow a section by its icon and color from the sidebar to the canvas. Pan and zoom now survive a trip to the table.",
+          "diagram",
+          true,
+        ],
+        [
+          "Commands",
+          "1. Jump to a tool or table",
+          "Press ⌘ + / or Ctrl + / to open the palette. Choose a command with the arrow keys and press Enter.",
+          "commands",
+        ],
+        [
+          "Search",
+          "1. Find a record",
+          "Search names, relationships and field values. In the expanded editor, the same shortcut follows records inside the draft.",
+          "palette",
+        ],
+        [
+          "Sidebar",
+          "1. Organize the sidebar",
+          "Double-click a name to edit it. Drag headings to reorder sections or drop an object into another group to move it.",
+          "rail-rename",
+        ],
+        [
+          "Card sections",
+          "1. Work directly on a card",
+          "Each section opens independently. Use + to add an action, view, field or reader. File has a Status field and a Reviewer attribute.",
+          "card-groups",
+        ],
+        [
+          "Group sizing",
+          "1. Make room for expanded cards",
+          "Opening all four sections on Shared link moves Permission down. The Sharing frame grows around both cards and shrinks when the sections close.",
+          "frame-expanded",
+        ],
+        [
+          "New object",
+          "1. Draft an object",
+          "Name the object and add details before creating it. Cancel discards the entire draft, including new links.",
+          "new-object",
+        ],
+        [
+          "Blank model",
+          "1. Start with an empty model",
+          "Create the first object in General. If a search hides everything, the canvas offers to clear the filters instead.",
+          "blank",
+        ],
+        [
+          "Quick connect",
+          "2. Draw a relationship",
+          "Hold ⌘ or Ctrl and drag between rows or cards. The highlighted destination shows where the relationship will end. Escape cancels the drag.",
+          "rail-wire",
+        ],
+        [
+          "Connect",
+          "2. Connect two objects",
+          "Drag a handle into open space and search for an existing object or create one. The top handle makes an incoming connection.",
+          "drop",
+          true,
+        ],
+        [
+          "Relationships",
+          "2. Define the relationship",
+          "The old Add button linked the first two objects immediately. Choose the endpoints and label before adding the row. Search either endpoint to change it later.",
+          "relationship",
+        ],
+        [
+          "List",
+          "2. Read a relationship",
+          "Switch to List to scan sentences. Click one to edit its label, endpoints or appearance. Switch back to Grid for bulk edits.",
+          "sentences",
+        ],
+        [
+          "Isolate path",
+          "2. Trace a path through File",
+          "Select File and press ⌘ + Shift + I or Ctrl + Shift + I. Follow either branch by clicking a card or relationship. Esc returns to the original view.",
+          "isolate-file",
+        ],
+        [
+          "Objects",
+          "3. Organize the table",
+          "Related objects, actions and views now sit beside the definition. Plurals and aliases are still available farther right.",
+          "table",
+          true,
+        ],
+        [
+          "Fields",
+          "3. Choose the visible fields",
+          "Hide columns without deleting data. Each tab keeps its filters, sort order, column widths and grouping until the session ends.",
+          "fields",
+        ],
+        [
+          "Actions",
+          "3. Assign an action",
+          "Use Who can to assign a custom action. Here the file owner, a contributor and a custom Reviewer attribute can share a file.",
+          "actions",
+          true,
+        ],
+        [
+          "Access",
+          "3. Check permissions",
+          "Choose Roles or Attributes per object. Open the list of readers to edit that object’s attribute permissions.",
+          "access",
+        ],
+        [
+          "Attributes",
+          "3. Set permissions on a file",
+          "A Contributor can share this file. A Viewer can open the preview, grid and list. The detail view stays private to the other attributes.",
+          "attributes",
+        ],
+        [
+          "Preview",
+          "3. Test a record",
+          "See which attributes grant each action and view. Here a Contributor can upload, edit and share the file. Only the Owner can delete it.",
+          "attribute-preview",
+        ],
+        [
+          "Inspector",
+          "4. Return to the same record",
+          "Use Show on diagram to center a table record next to its details. Use Show in table to reveal the selected row again.",
+          "inspector",
+        ],
+        [
+          "Expanded editor",
+          "4. Edit a record in context",
+          "Expand the inspector to edit several records together. Save applies all changes in a single undo step.",
+          "record",
+        ],
+        [
+          "Record path",
+          "4. Follow a chain of related objects",
+          "The trail here runs from File through Workspace and Team to Member. Choose any step to return to it with draft edits intact.",
+          "record-path",
+        ],
+        [
+          "Link or create",
+          "4. Create a related object",
+          "Choose an existing record or enter a new name. Reverse the direction to read the relationship from the other end.",
+          "create-linked",
+        ],
+        [
+          "Edit link",
+          "4. Inspect a relationship",
+          "Edit the relationship label and line, change its endpoints or follow either endpoint to open the object.",
+          "expanded-link",
+        ],
+        [
+          "Mobile editor",
+          "4. Retrace your steps on a phone",
+          "The first and current records stay visible. The menu between them reveals the rest of the path.",
+          "mobile-record",
+          false,
+          "mobile-trail",
+        ],
+        [
+          "Phone",
+          "4. Check a narrow screen",
+          "At 390 pixels the diagram fits the model and the active table tab stays visible. Dense diagrams still need zooming and wide tables need horizontal scrolling.",
+          "phone-canvas",
+          false,
+          "phone-table",
+        ],
+      ];
+      const nav = document.querySelector("nav"),
+        versions = document.querySelector(".compare"),
+        stage = document.querySelector("figure");
+      let index = 0;
+      function render(next, before = false) {
+        index = (next + pages.length) % pages.length;
+        const [name, title, note, shot, compare, other] = pages[index];
+        document.querySelector("h1").textContent = title;
+        document.querySelector("p").textContent = note;
+        Array.from(nav.children).forEach((b, i) =>
+          b.setAttribute("aria-pressed", i === index),
+        );
+        nav.children[index].scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+        versions.hidden = !compare;
+        versions.children[0].setAttribute("aria-pressed", before);
+        versions.children[1].setAttribute("aria-pressed", !before);
+        stage.replaceChildren();
+        for (const file of [shot, other].filter(Boolean)) {
+          const link = document.createElement("a");
+          const image = new Image();
+          image.src = link.href =
+            "screens/" + (before ? "before-" : "") + file + ".png";
+          image.alt =
+            (before ? "Previous " : "Updated ") +
+            (other ? file.replace("-", " ") : name) +
+            " screen";
+          link.append(image);
+          link.target = "_blank";
+          stage.append(link);
+        }
+      }
+      pages.forEach(([name], i) => {
+        const button = document.createElement("button");
+        button.textContent = name;
+        button.onclick = () => render(i);
+        nav.append(button);
+      });
+      versions.children[0].onclick = () => render(index, true);
+      versions.children[1].onclick = () => render(index);
+      document.addEventListener("keydown", (event) => {
+        if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+          event.preventDefault();
+          render(index + (event.key === "ArrowLeft" ? -1 : 1));
+          nav.children[index].focus({ preventScroll: true });
+        }
+      });
+      render(0);
+    </script>
+  </body>
+</html>

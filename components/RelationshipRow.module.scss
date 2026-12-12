@@ -1,0 +1,65 @@
+@use "tokens" as *;
+button.row.row.row {
+  width: 100%;
+  min-height: 48px;
+  flex: none;
+  justify-content: flex-start;
+  gap: 13px;
+  border: 1px solid $line;
+  border-radius: 8px;
+  padding: 11px 14px;
+  font-size: 14px;
+  color: #272a3b;
+  background: white;
+  text-align: left;
+  > span {
+    line-height: 1.6;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  strong {
+    font-weight: 615;
+  }
+  span span {
+    color: $muted;
+    margin-inline: 6px;
+    font-weight: 440;
+  }
+  i {
+    display: inline;
+    background: none;
+    font-style: normal;
+  }
+  > svg:first-child {
+    width: 16px;
+    height: 16px;
+  }
+  > svg:last-child {
+    margin-left: auto;
+    color: #9498aa;
+  }
+  &:hover {
+    background: #faf9ff;
+    border-color: #c3b3fa;
+  }
+  &[aria-pressed="true"] {
+    border-color: $accent;
+    background: $wash;
+  }
+  &:is(:hover, :focus-visible, [aria-pressed="true"]) > svg {
+    color: $accent;
+  }
+  &[data-compact="true"] {
+    font-size: 12px;
+    gap: 7px;
+    padding: 7px 9px;
+    min-height: 38px;
+    span span {
+      margin-inline: 2px;
+    }
+    > svg:first-child {
+      width: 14px;
+      height: 14px;
+    }
+  }
+}
