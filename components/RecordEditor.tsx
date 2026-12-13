@@ -52,7 +52,7 @@ import {
   draftRecord,
   type RecordRequest,
 } from "../records";
-import { grants } from "../access";
+import { enabled, grants, modeNames, principals } from "../access";
 import { isPathShortcut, pathShortcut } from "./path";
 import s from "./RecordEditor.module.scss";
 
@@ -562,7 +562,11 @@ function ObjectFields({
   const { model, change, color } = details;
   const dup = model.objects.some((x) => x.id !== o.id && key(x) === key(o));
   const t = model.tables!;
-  const readers = t.attributes.filter((a) => grants(a, o.id, "Read"));
+  const { attributes, roles } = principals(t, o);
+  const readers = [
+    ...attributes.filter((a) => grants(a, o.id, "Read")),
+    ...roles.filter((r) => r.grants[o.id]?.includes("R")),
+  ];
   return (
     <>
       <div className={s.body}>
@@ -681,11 +685,44 @@ function ObjectFields({
               patch({ accessBy: e.target.value as Obj["accessBy"] })
             }
           >
-            <option>Roles</option>
-            <option>Attributes</option>
+            {Object.entries(modeNames).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
-        {o.accessBy === "Attributes" ? (
+        {o.accessBy === "Selected roles" && (
+          <div className={s.readers}>
+            <span>Eligible roles</span>
+            <div>
+              {t.roles.map((r) => (
+                <button
+                  key={r.id}
+                  aria-pressed={!!o.scopes?.eligible?.includes(r.id)}
+                  onClick={() => {
+                    const ids = o.scopes?.eligible ?? [];
+                    patch({
+                      scopes: {
+                        ...o.scopes,
+                        eligible: ids.includes(r.id)
+                          ? ids.filter((x) => x !== r.id)
+                          : [...ids, r.id],
+                      },
+                    });
+                  }}
+                >
+                  {o.scopes?.eligible?.includes(r.id) && <Check />}
+                  {r.name}
+                </button>
+              ))}
+            </div>
+            {!o.scopes?.eligible?.length && (
+              <small>No role qualifies yet.</small>
+            )}
+          </div>
+        )}
+        {enabled(o, "attributes") ? (
           <div className={s.readers}>
             <span>Can read</span>
             <div>

@@ -1,23 +1,28 @@
-import { useState, useRef } from "react";
+import { useId, useState, useRef } from "react";
 import s from "./ui.module.scss";
 
 export function Rename({
   label,
   value,
   validate,
+  allowEmpty,
+  hint,
   save,
   close,
 }: {
   label: string;
   value: string;
   validate?: (next: string) => string | undefined;
+  allowEmpty?: boolean;
+  hint?: string;
   save: (next: string) => void;
   close: (restoreFocus?: string) => void;
 }) {
   const [draft, set] = useState(value);
   const done = useRef(false);
   const next = draft.trim();
-  const error = !next ? "Enter a name" : validate?.(next);
+  const error = !next && !allowEmpty ? "Enter a name" : validate?.(next);
+  const message = useId();
   function finish(commit: boolean, keyboard = false) {
     if (done.current) return;
     done.current = true;
@@ -35,6 +40,7 @@ export function Rename({
         aria-label={label}
         value={draft}
         aria-invalid={!!error}
+        aria-describedby={error || hint ? message : undefined}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => set(e.target.value)}
         onBlur={() => finish(true)}
@@ -48,7 +54,11 @@ export function Rename({
           }
         }}
       />
-      {error && <small role="alert">{error}</small>}
+      {(error || hint) && (
+        <small id={message} role={error ? "alert" : undefined}>
+          {error || hint}
+        </small>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { uid, type Model, type Obj } from "./model";
+import { operations } from "./access";
 import { place, sectionAt } from "./sections";
 
 export type Drop = {
@@ -27,7 +28,7 @@ export function draftObject(
     name: "",
     section: drop ? sectionAt(m.frames, x + 142, y + 95) : section,
     definition: "",
-    actions: "",
+    actions: operations.join(", "),
     views: "",
     access: "Members",
     accessBy: m.tables!.roles.length ? "Roles" : "Attributes",

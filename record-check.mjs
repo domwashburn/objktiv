@@ -47,6 +47,10 @@ try {
   await add();
   await shot("new-object");
   assert.equal(await name(), "");
+  assert.equal(
+    await field("Actions").inputValue(),
+    "Create, Read, Update, Delete, Comment",
+  );
   assert.ok(await button("Create object").isDisabled());
   await field("Name").fill("Discard me");
   await p.keyboard.press("Alt+ArrowUp");

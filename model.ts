@@ -71,7 +71,9 @@ export type Obj = {
   actions: string;
   views: string;
   access: string;
-  accessBy?: "Roles" | "Attributes";
+  accessBy?: "Roles" | "Attributes" | "Both" | "All roles" | "Selected roles";
+  // Adding a second source from a card opts in only the selected entries.
+  scopes?: Partial<Record<"roles" | "attributes" | "eligible", string[]>>;
   section: string;
   icon: string;
   x: number;
@@ -137,7 +139,11 @@ export function download(m: Model) {
       frames: JSON.stringify(m.frames),
       sequence: m.sequence ?? 0,
     },
-    ...m.objects.map((o) => ({ ...o, kind: "object" })),
+    ...m.objects.map((o) => ({
+      ...o,
+      scopes: JSON.stringify(o.scopes),
+      kind: "object",
+    })),
     ...m.links.map((l) => ({ ...l, kind: "link" })),
   ];
   const a = document.createElement("a");
@@ -175,10 +181,12 @@ export function readCSV(s: string): Model {
       actions: r.actions || "",
       views: r.views || "",
       access: r.access || "",
-      accessBy:
-        r.accessBy === "Attributes"
-          ? ("Attributes" as const)
-          : ("Roles" as const),
+      accessBy: (["Both", "Attributes", "All roles", "Selected roles"].includes(
+        r.accessBy,
+      )
+        ? r.accessBy
+        : "Roles") as Obj["accessBy"],
+      scopes: r.scopes ? JSON.parse(r.scopes) : undefined,
       section: r.section || "",
       icon: r.icon || "Box",
       x: +r.x || 0,

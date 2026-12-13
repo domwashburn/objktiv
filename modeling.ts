@@ -1,13 +1,24 @@
 import { colors, split, uid, type Model, type Obj } from "./model";
-import { starterAttributes, type Attribute } from "./access";
+import {
+  operations,
+  starterAttributes,
+  type Attribute,
+  type Operation,
+} from "./access";
 export type Item = {
   id: string;
   object: string;
   name: string;
   kind: string;
+  // A default keeps its permission kind when its display name changes.
+  defaultAction?: Operation;
   description?: string;
   roles?: string[];
   attributes?: string[];
+  // Standard actions inherit the object's permission except for these cells.
+  actionOverrides?: Partial<
+    Record<"roles" | "attributes", Record<string, boolean>>
+  >;
   order?: number;
   prototypeUrl?: string;
   image?: string;
@@ -28,7 +39,10 @@ export type SectionInfo = {
 };
 export type Tables = {
   attributes: Attribute[];
-
+  // Older models only stored the named actions. Seed the missing rows once.
+  defaultsSeeded?: boolean;
+  // Each card can order its attributes and roles independently.
+  cardOrder?: Record<string, Partial<Record<"roles" | "attributes", string[]>>>;
   actions: Item[];
   views: Item[];
   roles: Role[];
@@ -47,17 +61,16 @@ export function item(
   order: number,
 ): Item {
   const kind = action
-    ? /^comment$/i.test(name)
-      ? "Comment"
-      : /^(create|upload|post)$/i.test(name)
+    ? (operationNamed(name) ??
+      (/^(upload|post)$/i.test(name)
         ? "Create"
-        : /^(view|preview|read)$/i.test(name)
+        : /^(view|preview)$/i.test(name)
           ? "Read"
           : /^(edit|rename|change)$/i.test(name)
             ? "Update"
-            : /^(delete|remove)$/i.test(name)
+            : /^remove$/i.test(name)
               ? "Delete"
-              : "Custom"
+              : "Custom"))
     : /list/i.test(name)
       ? "List item"
       : /detail/i.test(name)
@@ -66,6 +79,27 @@ export function item(
           ? "Grid"
           : "Custom";
   return { id: uid(), object, name, kind, order };
+}
+
+function operationNamed(name: string) {
+  return operations.find(
+    (op) => op.toLowerCase() === name.trim().toLowerCase(),
+  );
+}
+
+function defaultFor(action: Item) {
+  if (action.defaultAction === action.kind) return action.defaultAction;
+  const op = operationNamed(action.name);
+  return op === action.kind ? op : undefined;
+}
+
+function seedDefaults(o: Obj) {
+  const names = split(o.actions);
+  const present = new Set(names.map(operationNamed));
+  const missing = operations.filter((op) => !present.has(op));
+  return missing.length
+    ? { ...o, actions: [...names, ...missing].join(", ") }
+    : o;
 }
 // Match unchanged names first so insertion and reordering keep the right metadata.
 function reconcile(objects: Obj[], rows: Item[], field: "actions" | "views") {
@@ -94,6 +128,7 @@ function reconcile(objects: Obj[], rows: Item[], field: "actions" | "views") {
 }
 export function normalize(m: Model): Model {
   const t = m.tables;
+  const objects = t?.defaultsSeeded ? m.objects : m.objects.map(seedDefaults);
   const roles =
     t?.roles ??
     Array.from(
@@ -118,7 +153,7 @@ export function normalize(m: Model): Model {
         order: index,
       },
   );
-  const actions = reconcile(m.objects, t?.actions ?? [], "actions"),
+  const actions = reconcile(objects, t?.actions ?? [], "actions"),
     views = reconcile(m.objects, t?.views ?? [], "views");
   const ids = new Set(
     [...m.objects, ...m.links, ...roles, ...sections, ...actions, ...views].map(
@@ -138,16 +173,46 @@ export function normalize(m: Model): Model {
       ),
     }));
   const attributeIds = new Set(attributes.map((a) => a.id));
+  function keepOverrides(
+    overrides: Record<string, boolean> | undefined,
+    ids: Set<string>,
+  ) {
+    if (!overrides) return;
+    return Object.fromEntries(
+      Object.entries(overrides).filter(([id]) => ids.has(id)),
+    );
+  }
   return {
     ...m,
+    objects: objects.map((o) => {
+      if (!o.scopes) return o;
+      const scopes = { ...o.scopes };
+      for (const group of ["roles", "attributes", "eligible"] as const) {
+        const valid = group === "attributes" ? attributeIds : roleIds;
+        if (scopes[group])
+          scopes[group] = scopes[group].filter((id) => valid.has(id));
+      }
+      return { ...o, scopes };
+    }),
     tables: {
+      defaultsSeeded: true,
       attributes,
+      cardOrder:
+        t?.cardOrder &&
+        Object.fromEntries(
+          Object.entries(t.cardOrder).filter(([id]) => objectIds.has(id)),
+        ),
       roles: roles.map((r) => ({ ...r, grants: clean(r.grants) })),
       sections,
       actions: actions.map((a) => ({
         ...a,
+        defaultAction: defaultFor(a),
         roles: a.roles?.filter((id) => roleIds.has(id)),
         attributes: a.attributes?.filter((id) => attributeIds.has(id)),
+        actionOverrides: a.actionOverrides && {
+          roles: keepOverrides(a.actionOverrides.roles, roleIds),
+          attributes: keepOverrides(a.actionOverrides.attributes, attributeIds),
+        },
       })),
       views: views.map((v) => ({
         ...v,

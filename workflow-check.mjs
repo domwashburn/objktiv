@@ -39,7 +39,7 @@ try {
   await click("Table");
   await shot("objects");
   const chooseFields = () =>
-    p.getByRole("button", { name: "Visible fields" }).click();
+    p.getByRole("button", { name: "Visible columns" }).click();
   await chooseFields();
   await p.getByRole("checkbox", { name: "Definition" }).uncheck();
   await shot("fields");

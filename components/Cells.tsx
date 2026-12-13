@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import s from "./Table.module.scss";
 
 export type Choice = { id: string; name: string; color?: string };
@@ -8,11 +8,17 @@ export function Dot({ color }: { color?: string }) {
 }
 export function Popup({
   label,
+  description,
+  panelLabel = "Edit " + label,
+  triggerClass = s.trigger,
   trigger,
   children,
   save,
 }: {
   label: string;
+  description?: string;
+  panelLabel?: string;
+  triggerClass?: string;
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   save?: () => void;
@@ -24,8 +30,9 @@ export function Popup({
     <>
       <button
         aria-label={label}
+        aria-description={description}
         aria-expanded={open}
-        className={s.trigger}
+        className={triggerClass}
         onClick={(e) => {
           const panel = ref.current!,
             r = e.currentTarget.getBoundingClientRect();
@@ -47,11 +54,13 @@ export function Popup({
         {trigger}
       </button>
       <div
-        aria-label={"Edit " + label}
+        aria-label={panelLabel}
         role="dialog"
         popover="auto"
         ref={ref}
         className={s.popup}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
         onBeforeToggle={(e) => {
           if (e.newState === "open") cancelled.current = false;
           else {
@@ -178,7 +187,7 @@ export function RecordPicker({
       }
     >
       {(close) => (
-        <Options
+        <RecordOptions
           {...{ choices, label, selected }}
           change={(id) => {
             if (single) close();
@@ -190,32 +199,60 @@ export function RecordPicker({
   );
 }
 
-function Options({
+export function RecordOptions({
   label,
   selected,
   choices,
   change,
+  create,
 }: {
   label: string;
   selected: string[];
   choices: Choice[];
   change: (id: string) => void;
+  create?: { noun: string; add: (name: string) => void; requireName?: boolean };
 }) {
   const [query, set] = useState("");
+  const name = query.trim();
   const options = choices.filter((o) =>
-    o.name.toLowerCase().includes(query.trim().toLowerCase()),
+    o.name.toLowerCase().includes(name.toLowerCase()),
   );
+  const match = options.find(
+    (o) => o.name.trim().toLowerCase() === name.toLowerCase(),
+  );
+  const canCreate = create && !match && (!create.requireName || !!name);
+  function navigate(e: KeyboardEvent<HTMLButtonElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next =
+        e.key === "ArrowDown"
+          ? e.currentTarget.nextElementSibling
+          : e.currentTarget.previousElementSibling;
+      if (next instanceof HTMLElement) next.focus();
+    }
+  }
   return (
     <>
       <input
         autoFocus
         aria-label={"Search " + label}
-        placeholder="Search…"
+        placeholder={
+          create
+            ? "Find or create " +
+              (create.noun === "attribute" ? "an " : "a ") +
+              create.noun +
+              "…"
+            : "Search…"
+        }
         value={query}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && options[0] && !e.metaKey && !e.ctrlKey)
-            change(options[0].id);
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+            e.preventDefault();
+            if (options[0]) change((match ?? options[0]).id);
+            else if (canCreate && name) create.add(name);
+          }
           if (e.key === "ArrowDown")
             e.currentTarget.parentElement?.querySelector("button")?.focus();
         }}
@@ -224,16 +261,7 @@ function Options({
         <button
           key={o.id}
           aria-pressed={selected.includes(o.id)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const next =
-                e.key === "ArrowDown"
-                  ? e.currentTarget.nextElementSibling
-                  : e.currentTarget.previousElementSibling;
-              if (next instanceof HTMLElement) next.focus();
-            }
-          }}
+          onKeyDown={navigate}
           onClick={() => change(o.id)}
         >
           <Check
@@ -245,8 +273,19 @@ function Options({
           {o.name}
         </button>
       ))}
-      {!options.length && (
-        <small>{choices.length ? "No matches" : "No options yet"}</small>
+      {canCreate ? (
+        <button
+          className={s.createOption}
+          onKeyDown={navigate}
+          onClick={() => create.add(name)}
+        >
+          <Plus />{" "}
+          {name ? `Create ${create.noun} “${name}”` : "New " + create.noun}
+        </button>
+      ) : (
+        !options.length && (
+          <small>{choices.length ? "No matches" : "No options yet"}</small>
+        )
       )}
     </>
   );

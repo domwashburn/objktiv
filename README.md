@@ -33,30 +33,43 @@ Click **Expand details** in the inspector, press **E** with a record selected, o
 
 ## Card sections
 
-Click a section heading to expand or collapse it. The canvas makes room while a card is open. Changes in these sections save immediately and support Undo.
+Click a section heading to expand or collapse it. The canvas makes room while a card is open. Inline edits save immediately. The permission grid collects edits until you choose **Save permissions**. One Undo reverses the whole save.
 
-- Use **+** beside **Actions** or **Views** to type a new entry. Press Enter to save or Escape to cancel. Click an entry to rename or remove it.
-- Use **Fields** to enter an object-specific value for an existing column, or create a new Objects column. Click a value to edit or clear it. Clearing a value preserves the column and other objects’ values.
-- **Attributes** or **Roles** lists who can read the object. Use **+** to grant Read to an existing reader or create a new one. A new reader starts with Read on this object only. **Edit permissions** opens the corresponding permissions table.
+- Hover over a row and drag the grip on the left to reorder it, or focus the grip and press **↑** or **↓**. Press **Escape** to cancel a drag. Each card keeps its own attribute and role order.
+- Use **+** beside **Actions** or **Views** to add an entry. Click an entry or press **F2** to edit it in place. Press **Enter** to save or **Escape** to cancel. Use **…** to remove it.
+- Every object starts with **Create**, **Read**, **Update**, **Delete** and **Comment**. Older models get any missing defaults once, after the existing actions. You can rename, reorder or remove these rows on each card. Renaming a row keeps its permission kind. To restore a removed default, add its original name with **+**.
+- Click **Assign** or the names beside an action to choose who can perform it. Search for an existing role or attribute, or type a new name and choose **Create**. Creating one here grants only this action. **Action matrix** opens the same settings for the whole object.
+- **Attributes** describe a person’s relationship to a particular record. **Roles** describe the person’s standing in the application. Use **+** beside either heading to open the permission grid. Click a permission summary on a row to open the grid at that entry.
+- Check a name for its preset permissions or select individual cells. Use the bottom row to add a custom attribute or role with Read on this object. Edit its grants before saving. Unchecking a name removes it from this object and keeps its definition in the model.
+- Click a name on the card to quickly grant or revoke Read. Rename shared roles and attributes in the table. Custom object columns and their values are available in **Objects** and in the expanded editor.
 
 ## Moving between the diagram and table
 
 Use the Diagram and Table tabs to resume work where you left off. To follow a specific object or relationship, open its inspector and use **Show in table** or **Show on diagram**. That jump reveals the record even if you had collapsed its group or filtered it out.
 
-- Open **Fields** to choose visible columns. Drag a column edge to resize, double-click it to reset, or click the header to sort. Each table remembers its settings and scroll position during this session.
-- Filter rows by the contents of visible fields. In Objects, Actions and Views, use the grouping control to switch between a flat list and collapsible groups.
+- Open **Columns** to choose visible columns. Drag a column edge to resize, double-click it to reset, or click the header to sort. Each table remembers its settings and scroll position during this session.
+- Filter rows by the contents of visible columns. In Objects, Actions and Views, use the grouping control to switch between a flat list and collapsible groups.
 - In **Related objects**, search and select a name to add or remove a link. In **Relationships**, use **Grid** to edit endpoints, labels and line styles. Switch to **List** to read each relationship as a sentence. Click one to edit it in the inspector. Both layouts share search, sorting and selection.
 - Use Tab or the arrow keys to move through cells. For long text, click away or press Command/Ctrl+Enter to save. Escape cancels the edit.
 
 ## Modeling access
 
-Choose **Roles** or **Attributes** for each object in **Access → Matrix** or in the object inspector. Only the selected source applies. You can switch back without losing grants. Older models open with their existing role settings. The file management example uses attributes for Workspace, Folder and File.
+Open **Attributes → +** on a card to choose the role scope above the action grid. File, Folder and Workspace start with attributes in the example. Older role-based models retain their permissions.
 
-- **Roles** apply to an object type. Set create, read, update and delete grants in the matrix. Assign individual actions to roles in **Actions → Who can**.
-- **Attributes** describe a person’s relationship to a particular record. A person can own one file and be a viewer of another. Role grants have no effect on these records. Starter attributes are Owner, Creator, Contributor, Viewer and Commenter. Click a name to rename, recolor or delete it, or use **Add attribute** to define another.
-- In **Attributes**, choose an object and edit its permissions. The grid includes Comment, custom actions such as Share, and the object's views. Standard actions use the permission for their kind. Views require Read and can be turned off separately. Use arrow keys to move and Space to toggle a checkbox. Double-click **Attributes** on a diagram card to open the same grid.
-- Use **Edit attribute defaults** to change the starting permissions across objects. Tinted cells mark object-specific changes. Restore the default by toggling a cell back, or reset the row with the curved arrow. Custom actions and individual views stay specific to the object.
-- **Access → Preview** tests one record. For attribute-based objects, select one or more attributes and see which ones grant each permission. Grants combine, and an empty selection grants nothing. Preview selections are temporary. **View as** filters the table by a single role or attribute. Choose **All records** to clear it.
+| Scope               | What grants access                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Attributes only     | A person’s attributes on the record determine their permissions.                                                       |
+| All roles           | The person must have a role. Their attributes grant the actions.                                                       |
+| Selected roles      | The person must have one of the selected roles. Their attributes grant the actions. An empty selection grants nothing. |
+| Roles or attributes | Either source can grant an action independently.                                                                       |
+| Roles               | Role grants alone apply. Select this mode in the inspector or **Access → Matrix**.                                     |
+
+For example, choose **Selected roles**, select **Admin** and **User**, and check **Share** for **Reviewer**. A User who reviews this folder can share it. A Guest who reviews it cannot. The same person can be an Owner on a different folder.
+
+- The permission grid follows the actions on the card. An action such as Upload can inherit Create. Removing a default action keeps the underlying permission for other actions and views that use it. Changing a single inherited action makes an exception for that cell. Custom actions such as Share use their own grants. **Access → Action matrix** lets you compare named actions and reset exceptions.
+- **Attributes** includes Owner, Creator, Contributor, Viewer and Commenter. Add Editor, Reviewer or a custom name from the card. Use **Edit attribute defaults** in the table to change shared defaults. A tinted cell marks an exception. Views require Read and can be turned off individually.
+- **Roles** offers Admin, User and Guest as starting points alongside your own roles. Adding a second source on a card starts with only the selected entries from that source. Existing grants stay in place.
+- **Access → Preview** tests a role and one or more attributes together. Each result lists the entries that grant access. **View as** filters table rows by role or attribute. Choose an attribute and pair it with a role for models with combined rules. Select **All records** to clear the filter.
 
 ## Data
 

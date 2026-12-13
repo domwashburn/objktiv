@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node verify.mjs && node canvas-check.mjs && node editing-check.mjs && node table-check.mjs && node workflow-check.mjs && node access-check.mjs && node record-check.mjs && node card-check.mjs && node rail-check.mjs && node frame-check.mjs && node path-check.mjs",
+    "test": "node verify.mjs && node canvas-check.mjs && node editing-check.mjs && node table-check.mjs && node workflow-check.mjs && node access-check.mjs && node action-check.mjs && node scope-check.mjs && node record-check.mjs && node card-check.mjs && node rail-check.mjs && node frame-check.mjs && node path-check.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build"
   },

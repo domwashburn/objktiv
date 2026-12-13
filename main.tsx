@@ -15,7 +15,7 @@ import { RecordEditor } from "./components/RecordEditor";
 import type { RecordRequest, Drop } from "./records";
 import { normalize } from "./modeling";
 import { place, restoreFrames } from "./sections";
-import { Suspense, useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -84,6 +84,8 @@ function useModel(initial: Model) {
       frame?: boolean;
       inTable?: boolean;
       permissions?: boolean;
+      group?: "attributes" | "roles";
+      actionId?: string;
       sheet?: Sheet;
     }>(),
     [side, toggle] = useState(innerWidth > 800),
@@ -98,12 +100,21 @@ function useModel(initial: Model) {
     phone.addEventListener("change", hideWhenOverlay);
     return () => phone.removeEventListener("change", hideWhenOverlay);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // An older write can finish while the latest model is still saving.
+    let current = true;
     statusSet("Saving…");
     save(m).then(
-      () => statusSet("Saved locally"),
-      () => statusSet("Save failed · export CSV"),
+      () => {
+        if (current) statusSet("Saved locally");
+      },
+      () => {
+        if (current) statusSet("Save failed · export CSV");
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [m]);
   useEffect(() => {
     let live = true;
@@ -342,9 +353,13 @@ function useModel(initial: Model) {
       center({ id: "", inTable: true, sheet });
       navigate("/table");
     },
-    showPermissions(id: string) {
+    showPermissions(
+      id: string,
+      actionId?: string,
+      group?: "attributes" | "roles",
+    ) {
       select("");
-      center({ id, inTable: true, permissions: true });
+      center({ id, inTable: true, permissions: true, actionId, group });
       navigate("/table");
     },
     isTable,

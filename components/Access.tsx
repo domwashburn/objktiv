@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Table2,
+  Zap,
   ScanEye,
   Tags,
   Plus,
@@ -18,9 +19,16 @@ import {
 } from "lucide-react";
 import type { Context } from "../main";
 import { colors, uid, type Obj } from "../model";
-import type { Item, Role, Tables } from "../modeling";
+import type { Item, Tables } from "../modeling";
 import {
-  crud,
+  actionAccess,
+  enabled as uses,
+  gated,
+  principals,
+  qualifies,
+  requirement,
+  modeNames,
+  actionColumns,
   grants,
   operations,
   setGrant,
@@ -28,6 +36,7 @@ import {
   type Attribute,
   type Operation,
 } from "../access";
+import { GrantEditor } from "./GrantEditor";
 import { navigateCells } from "./Cells";
 import { Dialog } from "./Workspace";
 import s from "./Access.module.scss";
@@ -40,6 +49,8 @@ const icons = {
   Contributor: Users,
   Viewer: Eye,
   Commenter: MessageCircle,
+  Editor: Pencil,
+  Reviewer: ScanEye,
 };
 function Mark({ a }: { a: Attribute }) {
   const Icon = Object.hasOwn(icons, a.name)
@@ -67,17 +78,26 @@ export function AccessBar({
         Matrix
       </button>
       <button
+        aria-pressed={mode === "Actions"}
+        onClick={() => change("Actions")}
+      >
+        <Zap />
+        Action matrix
+      </button>
+      <button
         aria-pressed={mode === "Preview"}
         onClick={() => change("Preview")}
       >
         <ScanEye />
         Preview
       </button>
-      <button onClick={attributes}>
-        <Tags />
-        Attribute permissions
-        <ArrowUpRight />
-      </button>
+      {mode !== "Actions" && (
+        <button onClick={attributes}>
+          <Tags />
+          Attribute permissions
+          <ArrowUpRight />
+        </button>
+      )}
     </div>
   );
 }
@@ -172,12 +192,13 @@ function ObjectPicker({
   object,
   choose,
   defaults = false,
-}: Scope & { defaults?: boolean }) {
+  label = defaults ? "Permissions for" : "Preview object",
+}: Scope & { defaults?: boolean; label?: string }) {
   return (
     <label>
       Object
       <select
-        aria-label={defaults ? "Permissions for" : "Preview object"}
+        aria-label={label}
         value={object?.id ?? ""}
         onChange={(e) => choose(e.target.value)}
       >
@@ -192,6 +213,189 @@ function ObjectPicker({
   );
 }
 
+function ScopeButton({ c, object }: { c: Context; object: Obj }) {
+  const attributes = uses(object, "attributes");
+  const [open, set] = useState(false);
+  return (
+    <>
+      <button className={s.scopeButton} onClick={() => set(true)}>
+        <Users />{" "}
+        {gated(object)
+          ? "Role scope · " + requirement(object, c.m.tables!)
+          : attributes
+            ? "Role scope"
+            : "Default actions"}{" "}
+        <Pencil />
+      </button>
+      {open && (
+        <GrantEditor
+          c={c}
+          request={{
+            object: object.id,
+            type: attributes ? "attributes" : "roles",
+          }}
+          close={() => set(false)}
+        />
+      )}
+    </>
+  );
+}
+
+export function ActionMatrix({
+  c,
+  object,
+  choose,
+  focusId,
+}: Scope & { focusId?: string }) {
+  if (!object)
+    return (
+      <div className={s.page}>Add an object to assign action permissions.</div>
+    );
+  const t = c.m.tables!;
+  const scoped = uses(object, "attributes");
+  const { attributes, roles } = principals(t, object);
+  const choices = [...attributes, ...roles];
+  const actions = t.actions.filter((x) => x.object === object.id);
+  function save(item: Item) {
+    const actions = t.actions.map((row) => (row.id === item.id ? item : row));
+    c.update({ ...c.m, tables: { ...t, actions } });
+  }
+  return (
+    <div className={s.page}>
+      <div className={s.heading}>
+        <div>
+          <h2>Action permissions</h2>
+          <p>
+            Choose which{" "}
+            {object.accessBy === "Both"
+              ? "roles or attributes"
+              : scoped
+                ? "attributes"
+                : "roles"}{" "}
+            allow each action on {object.name}.{" "}
+            {gated(object) && "An eligible role is also required."}
+          </p>
+        </div>
+      </div>
+      <div className={s.toolbar}>
+        <ObjectPicker
+          c={c}
+          object={object}
+          choose={choose}
+          label="Action permissions for"
+        />
+        <ScopeButton c={c} object={object} />
+        <button
+          className={s.previewLink}
+          onClick={() =>
+            c.showPermissions(
+              object.id,
+              undefined,
+              scoped ? "attributes" : "roles",
+            )
+          }
+        >
+          {scoped ? <Tags /> : <Users />} {scoped ? "Attribute" : "Role"}{" "}
+          permissions
+        </button>
+      </div>
+      {!actions.length ? (
+        <p>
+          Add actions to {object.name} on the diagram or in the Actions table.
+        </p>
+      ) : !choices.length ? (
+        <p>
+          Add {scoped ? "an attribute" : "a role"} to start assigning actions.
+        </p>
+      ) : (
+        <>
+          <div className={s.frame}>
+            <table
+              className={s.grid + " " + s.actions}
+              aria-label="Action permissions"
+              onKeyDown={navigateCells}
+            >
+              <thead>
+                {!!attributes.length && !!roles.length && (
+                  <tr>
+                    <th />
+                    <th colSpan={attributes.length}>Attributes</th>
+                    <th data-group="actions" colSpan={roles.length}>
+                      Roles
+                    </th>
+                  </tr>
+                )}
+                <tr>
+                  <th scope="col">Action</th>
+                  {choices.map((x) => (
+                    <th key={x.id} scope="col" title={x.name}>
+                      <span style={{ background: x.color }} />
+                      {x.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {actions.map((action) => {
+                  const { operation, selected, toggle, reset, changed } =
+                    actionAccess(t, object, action);
+                  return (
+                    <tr key={action.id} data-row={action.id}>
+                      <td>
+                        <div className={s.actionLabel}>
+                          <div>
+                            <strong title={action.name}>{action.name}</strong>
+                            <small>
+                              {operation ?? "Custom"} · {selected.length} of{" "}
+                              {choices.length}
+                            </small>
+                          </div>
+                          {choices.some((x) => changed(x.id)) && (
+                            <button
+                              title={
+                                "Reset " +
+                                action.name +
+                                " to " +
+                                operation +
+                                " defaults"
+                              }
+                              onClick={() => save(reset())}
+                            >
+                              <RotateCcw />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      {choices.map((x, index) => (
+                        <td key={x.id} data-changed={changed(x.id)}>
+                          <label title={x.name + " · " + action.name}>
+                            <input
+                              type="checkbox"
+                              aria-label={x.name + " action " + action.name}
+                              autoFocus={index === 0 && action.id === focusId}
+                              checked={selected.includes(x.id)}
+                              onChange={() => save(toggle(x.id))}
+                            />
+                          </label>
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className={s.caption}>
+            Standard actions use the object’s permissions. Tinted cells override
+            them for one action. Custom actions use only the checks in their
+            row.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Attributes({
   c,
   object,
@@ -201,10 +405,11 @@ export function Attributes({
   const t = c.m.tables!;
   const [editing, edit] = useState<Attribute>();
   const id = object?.id ?? "";
-  const enabled = !object || object.accessBy === "Attributes";
-  const actions = t.actions.filter(
-    (x) => x.object === id && x.kind === "Custom",
-  );
+  const enabled = !object || uses(object, "attributes");
+  const { defaults, additional: columns } = object
+    ? actionColumns(t, object)
+    : { defaults: operations.map((op) => ({ op, name: op })), additional: [] };
+  const actions = columns.map((x) => x.action);
   const views = t.views.filter((x) => x.object === id);
   function save(patch: Partial<Tables>) {
     c.update({ ...c.m, tables: { ...t, ...patch } });
@@ -212,17 +417,16 @@ export function Attributes({
   function patch(a: Attribute) {
     save({ attributes: t.attributes.map((x) => (x.id === a.id ? a : x)) });
   }
-  function assign(row: Item, a: Attribute, on: boolean, view: boolean) {
-    const ids = row.attributes ?? (view ? t.attributes.map((x) => x.id) : []);
+  function assignView(row: Item, a: Attribute, on: boolean) {
+    const ids = row.attributes ?? t.attributes.map((x) => x.id);
     const next = on ? [...ids, a.id] : ids.filter((key) => key !== a.id);
-    const field = view ? "views" : "actions";
     save({
-      [field]: t[field].map((x) =>
+      views: t.views.map((x) =>
         x === row
           ? {
               ...x,
               attributes:
-                view && next.length === t.attributes.length ? undefined : next,
+                next.length === t.attributes.length ? undefined : next,
             }
           : x,
       ),
@@ -237,7 +441,29 @@ export function Attributes({
           t={t}
           close={() => edit(undefined)}
           save={(attributes) => {
-            save({ attributes });
+            if (
+              object?.scopes?.attributes &&
+              attributes.length > t.attributes.length
+            ) {
+              c.update({
+                ...c.m,
+                tables: { ...t, attributes },
+                objects: c.m.objects.map((o) =>
+                  o.id === id
+                    ? {
+                        ...o,
+                        scopes: {
+                          ...o.scopes,
+                          attributes: [
+                            ...object.scopes!.attributes!,
+                            attributes.at(-1)!.id,
+                          ],
+                        },
+                      }
+                    : o,
+                ),
+              });
+            } else save({ attributes });
             if (attributes.length < t.attributes.length)
               c.notify("Attribute deleted");
           }}
@@ -276,11 +502,15 @@ export function Attributes({
                 c.patch(id, { accessBy: e.target.value as Obj["accessBy"] })
               }
             >
-              <option>Roles</option>
-              <option>Attributes</option>
+              {Object.entries(modeNames).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
             </select>
           </label>
         )}
+        {object && enabled && <ScopeButton c={c} object={object} />}
         {object && (
           <button className={s.previewLink} onClick={() => preview()}>
             <ScanEye />
@@ -305,10 +535,12 @@ export function Attributes({
             {object && (
               <tr>
                 <th />
-                <th colSpan={operations.length}>Permissions</th>
+                {defaults.length > 0 && (
+                  <th colSpan={defaults.length}>Default actions</th>
+                )}
                 {actions.length > 0 && (
                   <th data-group="actions" colSpan={actions.length}>
-                    Actions
+                    {object.name} actions
                   </th>
                 )}
                 {views.length > 0 && (
@@ -321,8 +553,10 @@ export function Attributes({
             )}
             <tr>
               <th>Attribute</th>
-              {operations.map((k) => (
-                <th key={k}>{k}</th>
+              {defaults.map(({ op, name }) => (
+                <th key={op} title={op}>
+                  {name}
+                </th>
               ))}
               {[...actions, ...views].map((x) => (
                 <th key={x.id} title={x.name}>
@@ -333,109 +567,125 @@ export function Attributes({
             </tr>
           </thead>
           <tbody>
-            {t.attributes.map((a) => {
-              const changed = a.overrides[id];
-              return (
-                <tr key={a.id} data-row={a.id}>
-                  <td>
-                    <button
-                      className={s.edit}
-                      aria-label={"Edit " + a.name}
-                      onClick={() => edit(a)}
-                    >
-                      <Mark a={a} />
-                      <strong>{a.name}</strong>
-                      <Pencil />
-                    </button>
-                  </td>
-                  {operations.map((k) => (
-                    <td key={k} data-changed={changed?.[k] !== undefined}>
-                      <label
-                        title={
-                          changed?.[k] !== undefined
-                            ? "Customized for " + scope
-                            : object
-                              ? "Uses attribute defaults"
-                              : undefined
-                        }
+            {t.attributes
+              .filter(
+                (a) => !object || !enabled || uses(object, "attributes", a.id),
+              )
+              .map((a) => {
+                const changed = a.overrides[id];
+                return (
+                  <tr key={a.id} data-row={a.id}>
+                    <td>
+                      <button
+                        className={s.edit}
+                        aria-label={"Edit " + a.name}
+                        onClick={() => edit(a)}
                       >
-                        <input
-                          type="checkbox"
-                          disabled={!enabled}
-                          aria-label={a.name + " " + k + " " + scope}
-                          checked={grants(a, id, k)}
-                          onChange={(e) =>
-                            patch(setGrant(a, id, k, e.target.checked))
-                          }
-                        />
-                      </label>
+                        <Mark a={a} />
+                        <strong>{a.name}</strong>
+                        <Pencil />
+                      </button>
                     </td>
-                  ))}
-                  {[actions, views].map((rows, i) =>
-                    rows.map((row) => {
-                      const view = i === 1,
-                        blocked = view && !grants(a, id, "Read");
-                      return (
-                        <td key={row.id}>
-                          <label
-                            title={
-                              blocked ? "Read permission is required" : row.name
+                    {defaults.map(({ op: k, name }) => (
+                      <td key={k} data-changed={changed?.[k] !== undefined}>
+                        <label
+                          title={
+                            changed?.[k] !== undefined
+                              ? "Customized for " + scope
+                              : object
+                                ? "Uses attribute defaults"
+                                : undefined
+                          }
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={!enabled}
+                            aria-label={a.name + " " + name + " " + scope}
+                            checked={grants(a, id, k)}
+                            onChange={(e) =>
+                              patch(setGrant(a, id, k, e.target.checked))
                             }
-                          >
-                            <input
-                              type="checkbox"
-                              disabled={!enabled || blocked}
-                              aria-label={
-                                a.name +
-                                (view ? " view " : " action ") +
-                                row.name
+                          />
+                        </label>
+                      </td>
+                    ))}
+                    {[actions, views].map((rows, i) =>
+                      rows.map((row, index) => {
+                        const access =
+                          i === 0 ? columns[index].access : undefined;
+                        const view = i === 1,
+                          blocked = view && !grants(a, id, "Read");
+                        return (
+                          <td key={row.id} data-changed={access?.changed(a.id)}>
+                            <label
+                              title={
+                                blocked
+                                  ? "Read permission is required"
+                                  : row.name
                               }
-                              checked={
-                                !blocked &&
-                                (row.attributes?.includes(a.id) ?? view)
-                              }
-                              onChange={(e) =>
-                                assign(row, a, e.target.checked, view)
-                              }
-                            />
-                          </label>
-                        </td>
-                      );
-                    }),
-                  )}
-                  <td>
-                    {object ? (
-                      <div className={s.more}>
-                        {changed && enabled && (
-                          <button
-                            title={
-                              "Reset " + a.name + " permissions to defaults"
-                            }
-                            onClick={() => {
-                              const overrides = { ...a.overrides };
-                              delete overrides[id];
-                              patch({ ...a, overrides });
-                            }}
-                          >
-                            <RotateCcw />
-                          </button>
-                        )}
-                        {enabled && (
-                          <button
-                            title={"Preview as " + a.name}
-                            onClick={() => preview(a)}
-                          >
-                            <ScanEye />
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <small>{Object.keys(a.overrides).length || "—"}</small>
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={!enabled || blocked}
+                                aria-label={
+                                  a.name +
+                                  (view ? " view " : " action ") +
+                                  row.name
+                                }
+                                checked={
+                                  !blocked &&
+                                  (access
+                                    ? access.selected.includes(a.id)
+                                    : (row.attributes?.includes(a.id) ?? true))
+                                }
+                                onChange={(e) =>
+                                  access
+                                    ? save({
+                                        actions: t.actions.map((x) =>
+                                          x === row ? access.toggle(a.id) : x,
+                                        ),
+                                      })
+                                    : assignView(row, a, e.target.checked)
+                                }
+                              />
+                            </label>
+                          </td>
+                        );
+                      }),
                     )}
-                  </td>
-                </tr>
-              );
-            })}
+                    <td>
+                      {object ? (
+                        <div className={s.more}>
+                          {changed && enabled && (
+                            <button
+                              title={
+                                "Reset " + a.name + " permissions to defaults"
+                              }
+                              onClick={() => {
+                                const overrides = { ...a.overrides };
+                                delete overrides[id];
+                                patch({ ...a, overrides });
+                              }}
+                            >
+                              <RotateCcw />
+                            </button>
+                          )}
+                          {enabled && (
+                            <button
+                              title={"Preview as " + a.name}
+                              onClick={() => preview(a)}
+                            >
+                              <ScanEye />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <small>{Object.keys(a.overrides).length || "—"}</small>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
       </div>
@@ -443,7 +693,12 @@ export function Attributes({
         {!object
           ? "Choose an object to customize these defaults, assign actions and control individual views."
           : enabled
-            ? "Tinted cells override defaults for this object. Views require Read. Role grants do not apply."
+            ? "Tinted cells override defaults for this object. Views require Read. " +
+              (gated(object)
+                ? "A qualifying role is required for every grant."
+                : object.accessBy === "Both"
+                  ? "Role grants also apply."
+                  : "Role grants do not apply.")
             : "Attribute settings are inactive while Roles is selected."}
       </p>
       {object && (
@@ -467,17 +722,22 @@ export function Preview({
   const [ids, setIds] = useState([start]);
   const [roleId, setRole] = useState(start);
   const held = t.attributes.filter((a) => ids.includes(a.id));
-  const role = t.roles.find((r) => r.id === roleId) ?? t.roles[0];
+  const role =
+    t.roles.find((r) => r.id === roleId) ??
+    (object?.accessBy === "Roles" || !object?.accessBy
+      ? t.roles[0]
+      : undefined);
   if (!object)
     return <div className={s.page}>Add an object to preview access.</div>;
-  const byAttribute = object.accessBy === "Attributes";
-  const actions = t.actions.filter((x) => x.object === object.id);
+  const byAttribute = uses(object, "attributes");
+  const { defaults, additional } = actionColumns(t, object);
+  const actions = additional.map((x) => x.action);
   const views = t.views.filter((x) => x.object === object.id);
-  function result(k: Operation | Item, view = false) {
+  function result(k: Operation | Item, view = false, name?: string) {
     const from = sources(object!, role, held, k, view);
     return (
       <div key={typeof k === "string" ? k : k.id} className={s.result}>
-        <strong>{typeof k === "string" ? k : k.name}</strong>
+        <strong>{typeof k === "string" ? (name ?? k) : k.name}</strong>
         <span>
           {from.map((x) => (
             <span key={x.id}>
@@ -512,7 +772,7 @@ export function Preview({
       </div>
       <div className={s.toolbar}>
         <ObjectPicker {...{ c, object, choose }} />
-        {!byAttribute && (
+        {object.accessBy !== "Attributes" && (
           <label>
             Role
             <select
@@ -520,6 +780,7 @@ export function Preview({
               value={role?.id ?? ""}
               onChange={(e) => setRole(e.target.value)}
             >
+              {byAttribute && <option value="">No role</option>}
               {t.roles.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.name}
@@ -549,7 +810,7 @@ export function Preview({
             )}
           </header>
           {byAttribute &&
-            t.attributes.map((a) => (
+            principals(t, object).attributes.map((a) => (
               <label key={a.id}>
                 <Mark a={a} />
                 {a.name}
@@ -568,21 +829,33 @@ export function Preview({
               </label>
             ))}
           <p>
-            {byAttribute
-              ? "Only selected attributes grant access. Roles have no effect on this record."
-              : role
-                ? "This object uses role permissions. Attributes have no effect."
-                : "Add a role in Roles to preview role permissions."}
+            {gated(object)
+              ? qualifies(object, role)
+                ? "Role requirement met. Grants come from the selected attributes."
+                : "Role requirement not met. Eligible roles · " +
+                  requirement(object, t)
+              : object.accessBy === "Both"
+                ? "Grants from the role and selected attributes combine."
+                : byAttribute
+                  ? "Only selected attributes grant access. Roles have no effect on this record."
+                  : role
+                    ? "This object uses role permissions. Attributes have no effect."
+                    : "Add a role in Roles to preview role permissions."}
           </p>
         </section>
         <section className={s.section} aria-live="polite">
-          <header>
-            <strong>Permissions</strong>
-          </header>
-          {(byAttribute ? operations : crud).map((k) => result(k))}
+          {defaults.length > 0 && (
+            <header>
+              <strong>Default actions</strong>
+            </header>
+          )}
+          {defaults.map(({ op, name }) => result(op, false, name))}
+          {!defaults.length && !actions.length && (
+            <p>No actions on {object.name}.</p>
+          )}
           {actions.length > 0 && (
             <header>
-              <strong>Actions</strong>
+              <strong>{object.name} actions</strong>
             </header>
           )}
           {actions.map((k) => result(k))}

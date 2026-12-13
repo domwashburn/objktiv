@@ -1,7 +1,8 @@
 import { ports } from "./routing";
 import { TraceContext, edgeTypes, buildWires, routeWires } from "./Wires";
 import { draftObject, nextNumber } from "../records";
-import { CardSections, CardEntry, type CardRequest } from "./CardSections";
+import { CardSections } from "./CardSections";
+import { GrantEditor, type GrantRequest } from "./GrantEditor";
 import { InlineEdit } from "./InlineEdit";
 import {
   cardWidth,
@@ -167,7 +168,7 @@ function Board(c: Context) {
   const { update, patch, select, selected, focus } = c;
   const [preview, setPreview] = useState<Model>();
   const [draft, stage] = useState<Obj>();
-  const [entry, request] = useState<CardRequest>();
+  const [entry, request] = useState<GrantRequest>();
   const opening = useRef("");
   const [heights, setHeights] = useState(() => new Map<string, number>());
   const measure = useCallback((id: string, extra: number) => {
@@ -664,7 +665,7 @@ function Board(c: Context) {
             const target = e.target as Element;
             if (target.closest('[data-field="permissions"]')) {
               cancel();
-              return c.showPermissions(n.id);
+              return c.showPermissions(n.id, undefined, "attributes");
             }
             if (!target.closest("button,input,textarea"))
               edit(
@@ -757,7 +758,7 @@ function Board(c: Context) {
         </ReactFlow>
       </TraceContext.Provider>
       {entry && (
-        <CardEntry c={c} request={entry} close={() => request(undefined)} />
+        <GrantEditor c={c} request={entry} close={() => request(undefined)} />
       )}
       {(c.filter || c.query) && (
         <button

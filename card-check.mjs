@@ -15,10 +15,23 @@ try {
   const dialog = p.locator("dialog[open]");
   const card = (id) => p.locator('.react-flow__node[data-id="' + id + '"]');
   const file = card(3);
+  const defaults = ["Create", "Read", "Update", "Delete", "Comment"];
+  const original = ["Upload", "Edit", "Share", ...defaults];
   const click = (name, scope = file) =>
     scope.getByRole("button", { name, exact: true }).click();
   const fill = (label, value, scope = dialog) =>
     scope.getByLabel(label, { exact: true }).fill(value);
+  const row = (name, scope = file) =>
+    scope.getByRole("button", { name, exact: true });
+  const undo = () => p.getByTitle("Undo", { exact: true }).click();
+  const picker = p.locator("[popover]:popover-open");
+  const names = (group, scope = file) =>
+    scope
+      .getByRole("list", { name: group, exact: true })
+      .locator(
+        group === "Actions" ? 'li > button[title="Edit action name"]' : "li",
+      )
+      .allTextContents();
   const shot = async (name) => {
     await p.mouse.move(5, 5);
     await p.waitForTimeout(300);
@@ -53,10 +66,94 @@ try {
   await shot("canvas-groups");
   assert.equal(await height(), 190);
   await click("Actions");
+  assert.deepEqual(await names("Actions"), original);
   await click("Views");
   await shot("open-groups");
   assert.ok((await height()) > 190);
   await checkLayout();
+  const alignment = await file
+    .locator('[data-group="actions"]')
+    .evaluate((group) => {
+      const list = group.querySelector("ul");
+      const { x, width } = list.getBoundingClientRect();
+      const icon = group.querySelector("button svg + svg");
+      const rule = getComputedStyle(list.querySelector("li + li"), "::before");
+      return {
+        icon: ((icon.getBoundingClientRect().x - x) * list.offsetWidth) / width,
+        left: parseFloat(rule.left),
+        right: parseFloat(rule.right),
+      };
+    });
+  assert.ok(Math.abs(alignment.icon - alignment.left) < 0.5);
+  assert.equal(alignment.right, 0);
+  const handle = row("Reorder Upload");
+  assert.equal(
+    await handle.evaluate((el) => getComputedStyle(el).opacity),
+    "0",
+  );
+  await handle.hover();
+  await p.waitForTimeout(150);
+  assert.equal(
+    await handle.evaluate((el) => getComputedStyle(el).opacity),
+    "1",
+  );
+  const dest = await row("Reorder Share").boundingBox();
+  await p.mouse.down();
+  await p.mouse.move(dest.x + dest.width / 2, dest.y + dest.height / 2, {
+    steps: 8,
+  });
+  await p.mouse.up();
+  assert.deepEqual(await names("Actions"), [
+    "Edit",
+    "Share",
+    "Upload",
+    ...defaults,
+  ]);
+  await undo();
+  assert.deepEqual(await names("Actions"), original);
+  await handle.hover();
+  await p.mouse.down();
+  await p.mouse.move(dest.x + dest.width / 2, dest.y + dest.height / 2, {
+    steps: 5,
+  });
+  await p.keyboard.press("Escape");
+  await p.mouse.up();
+  assert.deepEqual(await names("Actions"), original);
+  await row("Reorder Preview").press("ArrowDown");
+  assert.deepEqual(await names("Views"), ["Grid", "Preview", "List", "Detail"]);
+  await undo();
+  await click("Upload");
+  await fill("Action name", "Send", file);
+  await p.keyboard.press("Enter");
+  await row("Send").press("F2");
+  await fill("Action name", "Discard", file);
+  await p.keyboard.press("Escape");
+  await row("Send").waitFor();
+  await undo();
+  await click("Options for Upload");
+  await row("Remove", dialog).waitFor();
+  await click("Cancel", dialog);
+  await row("Preview").dblclick();
+  await fill("View name", "Quick look", file);
+  await p.keyboard.press("Tab");
+  await row("Quick look").waitFor();
+  await undo();
+  await row("Preview").waitFor();
+  await click("Add action");
+  await fill(
+    "New action",
+    "Open, Link, Export, Archive, " + "Long".repeat(18),
+    file,
+  );
+  await p.keyboard.press("Enter");
+  const actions = file.getByRole("list", { name: "Actions" });
+  await row("Long".repeat(18)).waitFor();
+  assert.ok(
+    await actions.evaluate(
+      (el) => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth,
+    ),
+  );
+  await undo();
   await click("Actions");
   await click("Views");
   assert.equal(await height(), 190);
@@ -64,7 +161,7 @@ try {
   await click("Add action");
   await fill("New action", "Archive", file);
   await p.keyboard.press("Enter");
-  await file.getByRole("button", { name: "Archive" }).waitFor();
+  await row("Archive").waitFor();
   await click("Add view");
   await fill("New view", "Activity", file);
   await p.keyboard.press("Escape");
@@ -72,23 +169,22 @@ try {
   await click("Add view");
   await fill("New view", "Timeline", file);
   await p.keyboard.press("Enter");
-  await file.getByRole("button", { name: "Timeline" }).waitFor();
-  await click("Add field");
-  await fill("Field name", " name ");
-  await fill("Value", "In review");
-  await dialog.getByText(/built-in column/).waitFor();
-  assert.ok(
-    await dialog.getByRole("button", { name: "Add field" }).isDisabled(),
-  );
-  await fill("Field name", "Status");
-  await click("Add field", dialog);
-  await file.getByText("In review", { exact: true }).waitFor();
+  await row("Timeline").waitFor();
+  const checkbox = (name) =>
+    dialog.getByRole("checkbox", { name, exact: true });
+  const save = () => click("Save permissions", dialog);
+  assert.equal(await row("Fields").count(), 0);
   await click("Add attribute");
-  await fill("Attribute name", "Reviewer");
+  await checkbox("Include Reviewer").check();
+  assert.ok(await checkbox("Reviewer Comment").isChecked());
+  await checkbox("Reviewer action Share").check();
   await shot("card-new-reader");
-  await click("Grant read", dialog);
-  await file.getByText("Reviewer", { exact: true }).waitFor();
-  await shot("card-groups");
+  await save();
+  await row("Reviewer").waitFor();
+  await row("Upload").hover();
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: "/tmp/objectify-ux/card-groups.png" });
+  await file.screenshot({ path: "/tmp/objectify-ux/card-rows.png" });
   await checkLayout();
   const expanded = await file.boundingBox();
   const frame = await p.locator('[data-section="Content"]').boundingBox();
@@ -96,24 +192,51 @@ try {
   assert.ok(expanded.y + expanded.height < 920);
   assert.ok(version.y > expanded.y + expanded.height);
   assert.ok(frame.y + frame.height > version.y + version.height);
-  await click("Add field", card(2));
-  await click("Status", dialog);
-  await fill("Value", "Published");
-  await click("Add field", dialog);
   await click("Attributes", card(2));
-  assert.equal(await card(2).getByText("Reviewer", { exact: true }).count(), 0);
+  await row("Reorder Owner").press("ArrowDown");
+  assert.ok((await names("Attributes"))[0].startsWith("Creator"));
+  assert.ok((await names("Attributes", card(2)))[0].startsWith("Owner"));
+  await undo();
+  await click("Reviewer");
+  await fill("Search attributes", "owner", picker);
+  assert.equal(await row("Owner", picker).getAttribute("aria-pressed"), "true");
+  assert.equal(await picker.getByRole("button").count(), 1);
+  await p.keyboard.press("Enter");
+  await p.keyboard.press("Escape");
+  await row("Owner", card(2)).waitFor();
+  await click("Edit attribute permissions");
+  assert.ok(
+    !(await p.getByLabel("Owner Read File", { exact: true }).isChecked()),
+  );
+  assert.ok(
+    await p.getByLabel("Owner Update File", { exact: true }).isChecked(),
+  );
+  await p.getByText("Diagram", { exact: true }).first().click();
+  await file.waitFor();
+  await undo();
+  await click("Reviewer");
+  await fill("Search attributes", "Copy editor", picker);
+  await click("Create attribute “Copy editor”", picker);
+  await row("Copy editor").waitFor();
+  assert.equal(await row("Copy editor", card(2)).count(), 0);
+  await undo();
+  assert.equal(await row("Reviewer", card(2)).count(), 0);
   await click("Add attribute", card(2));
-  await click("Reviewer", dialog);
-  await click("Grant read", dialog);
-  await card(2).getByText("Reviewer", { exact: true }).waitFor();
-  await p.getByTitle("Undo", { exact: true }).click();
-  assert.equal(await card(2).getByText("Reviewer", { exact: true }).count(), 0);
+  await checkbox("Include Reviewer").check();
+  await save();
+  await row("Reviewer", card(2)).waitFor();
+  await undo();
+  assert.equal(await row("Reviewer", card(2)).count(), 0);
   await p.getByText("Table", { exact: true }).first().click();
-  await p.getByRole("columnheader", { name: /Status/ }).waitFor();
+  await p.getByRole("tab", { name: /^Objects/ }).click();
+  await click("Column", p);
+  await fill("Column name", "Status");
+  await p.keyboard.press("Enter");
+  await p.locator('tr[data-row="3"]').getByLabel("Status").fill("In review");
+  await p.keyboard.press("Enter");
   await p.getByText("Diagram", { exact: true }).first().click();
   await file.waitFor();
   assert.equal(await fold("Views"), "true");
-  await file.getByText("In review", { exact: true }).waitFor();
   await file.hover();
   await file.getByTitle("Expand File", { exact: true }).click();
   assert.equal(await dialog.getByLabel("Status").inputValue(), "In review");
@@ -128,22 +251,45 @@ try {
     ),
   );
   await click("Close editor", dialog);
+  await row("Reorder Upload").press("ArrowDown");
+  await row("Reorder Owner").press("ArrowDown");
+  await p.getByText("Saved locally", { exact: true }).waitFor();
   await p.reload();
   await file.waitFor();
-  await click("Fields");
-  await file.getByText("In review", { exact: true }).waitFor();
-  await click("Add role", card(4));
-  await dialog.getByLabel("Access by").selectOption("Attributes");
-  await dialog.getByRole("alert").waitFor();
-  await click("Reviewer", dialog);
-  await click("Switch to attributes", dialog);
-  await card(4).getByText("Reviewer", { exact: true }).waitFor();
-  await p.getByTitle("Undo", { exact: true }).click();
+  await click("Actions");
+  assert.deepEqual(await names("Actions"), [
+    "Edit",
+    "Upload",
+    "Share",
+    ...defaults,
+    "Archive",
+  ]);
+  await click("Attributes");
+  assert.ok((await names("Attributes"))[0].startsWith("Creator"));
   await click("Add role", card(4));
   await fill("Role name", "Auditor");
-  await click("Grant read", dialog);
-  await card(4).getByText("Auditor", { exact: true }).waitFor();
-  await click("Edit permissions", card(4));
+  await click("Add role", dialog);
+  await save();
+  await row("Auditor", card(4)).waitFor();
+  await click("Auditor", card(4));
+  await shot("card-picker");
+  await fill("Search roles", "Members", picker);
+  await click("Members", picker);
+  await p.keyboard.press("Escape");
+  await row("Members", card(4)).waitFor();
+  await click("Auditor", card(4));
+  await fill("Search roles", "Audit team", picker);
+  await p.keyboard.press("Enter");
+  await row("Audit team", card(4)).waitFor();
+  await click("Edit role permissions", card(4));
+  assert.ok(
+    await p.getByLabel("Audit team Read Team", { exact: true }).isChecked(),
+  );
+  assert.ok(
+    !(await p
+      .getByLabel("Audit team Read Member", { exact: true })
+      .isChecked()),
+  );
   await p.getByLabel("Auditor Read Team", { exact: true }).waitFor();
   assert.ok(
     await p.getByLabel("Auditor Read Team", { exact: true }).isChecked(),
@@ -153,7 +299,7 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Card sections, layout, inline editing, shared fields, readers, undo and persistence passed",
+    "Card layout, row reordering, inline edits, reader pickers, permissions, undo and persistence passed",
   );
 } finally {
   await browser.close();

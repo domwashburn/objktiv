@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronRight,
-  List,
+  Ellipsis,
   PanelsTopLeft,
   Plus,
   Tags,
@@ -9,296 +9,82 @@ import {
   Zap,
 } from "lucide-react";
 import type { Context } from "../main";
-import { colors, split, uid, type Obj } from "../model";
-import { grants, setGrant } from "../access";
-import { objectColumns } from "../workspace";
+import { split, type Obj } from "../model";
+import { withItems, type Tables } from "../modeling";
+import {
+  assignPermissions,
+  enabled,
+  permissionsFor,
+  principals,
+  actionAccess,
+  gated,
+  qualifies,
+  type Group as AccessGroup,
+} from "../access";
+import type { GrantRequest } from "./GrantEditor";
+import { CardRows } from "./CardRows";
+import { ActionPermissions } from "./ActionPermissions";
+import { Popup, RecordOptions } from "./Cells";
 import { InlineEdit } from "./InlineEdit";
-import { Dialog } from "./Workspace";
+import { Rename } from "./Rename";
 import s from "./CardSections.module.scss";
-import ui from "./ui.module.scss";
 
-type Group = "actions" | "views" | "fields" | "access";
-export type CardRequest = {
-  object: string;
-  field?: string;
-  type: "fields" | "access";
-};
-const items = (c: Context) =>
-  c.m.tables!.columns.filter((col) => col.tab === "Objects");
-const label = (name: string) => name.trim().toLowerCase();
+type Group = "actions" | "views" | AccessGroup;
 
-export function CardEntry({
-  c,
-  request,
-  close,
+function ordered<T extends { id: string }>(rows: T[], ids?: string[]) {
+  if (!ids) return rows;
+  const rank = new Map(ids.map((id, i) => [id, i]));
+  return rows.sort(
+    (a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length),
+  );
+}
+
+function Editable({
+  children,
+  className = "",
+  ...field
 }: {
-  c: Context;
-  request: CardRequest;
-  close: () => void;
+  children?: ReactNode;
+  className?: string;
+  label: string;
+  value: string;
+  save: (value: string) => void;
+  validate?: (name: string) => string | undefined;
+  hint?: string;
+  allowEmpty?: boolean;
 }) {
-  const o = c.m.objects.find((o) => o.id === request.object)!;
-  const t = c.m.tables!;
-  const fields = items(c);
-  const field = fields.find((col) => col.id === request.field);
-  const custom = request.type === "fields";
-  const [name, rename] = useState(field?.name ?? "");
-  const [value, setValue] = useState(field?.values[o.id] ?? "");
-  const currentMode = o.accessBy ?? "Roles";
-  const [by, setBy] = useState(currentMode);
-  const attributes = by === "Attributes";
-  const noun = custom ? "field" : attributes ? "attribute" : "role";
-  const choices = custom ? fields : attributes ? t.attributes : t.roles;
-  const existing = choices.find((x) => label(x.name) === label(name));
-  const already =
-    existing &&
-    !custom &&
-    (attributes
-      ? t.attributes.some(
-          (a) => a.id === existing.id && grants(a, o.id, "Read"),
-        )
-      : t.roles.some(
-          (r) => r.id === existing.id && r.grants[o.id]?.includes("R"),
-        ));
-  const edit =
-    custom && fields.find((col) => col.id === existing?.id)?.values[o.id];
-  const reserved =
-    custom &&
-    !existing &&
-    Object.keys(objectColumns).some((x) => label(x) === label(name));
-  const switching = !custom && by !== currentMode;
-  const disabled =
-    reserved ||
-    !name.trim() ||
-    (custom ? !value.trim() : already && !switching);
-  const submit = custom
-    ? edit
-      ? "Save value"
-      : "Add field"
-    : switching
-      ? "Switch to " + by.toLowerCase()
-      : "Grant read";
-  function save() {
-    const id = existing?.id ?? uid();
-    const entry = {
-      id,
-      name: name.trim(),
-      color: colors[choices.length % colors.length],
-    };
-    if (custom) {
-      const columns = existing
-        ? t.columns.map((col) =>
-            col.id !== id
-              ? col
-              : {
-                  ...col,
-                  values: { ...col.values, [o.id]: value.trim() },
-                },
-          )
-        : [
-            ...t.columns,
-            {
-              id,
-              tab: "Objects",
-              name: entry.name,
-              values: { [o.id]: value.trim() },
-            },
-          ];
-      c.update({ ...c.m, tables: { ...t, columns } });
-    } else {
-      const tables = attributes
-        ? {
-            ...t,
-            attributes: existing
-              ? t.attributes.map((a) =>
-                  a.id === id ? setGrant(a, o.id, "Read", true) : a,
-                )
-              : [
-                  ...t.attributes,
-                  setGrant(
-                    { ...entry, defaults: [], overrides: {} },
-                    o.id,
-                    "Read",
-                    true,
-                  ),
-                ],
-          }
-        : {
-            ...t,
-            roles: existing
-              ? t.roles.map((r) =>
-                  r.id === id && !already
-                    ? {
-                        ...r,
-                        grants: {
-                          ...r.grants,
-                          [o.id]: (r.grants[o.id] ?? "") + "R",
-                        },
-                      }
-                    : r,
-                )
-              : [
-                  ...t.roles,
-                  { ...entry, order: t.roles.length, grants: { [o.id]: "R" } },
-                ],
-          };
-      c.update({
-        ...c.m,
-        tables,
-        objects: c.m.objects.map((x) =>
-          x.id === o.id ? { ...x, accessBy: by } : x,
-        ),
-      });
-    }
-    close();
-  }
+  const [editing, edit] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (editing)
+    return (
+      <div className={s.editing} onClick={(e) => e.stopPropagation()}>
+        <Rename
+          {...field}
+          close={(restore) => {
+            edit(false);
+            if (restore !== undefined)
+              requestAnimationFrame(() =>
+                trigger.current?.focus({ preventScroll: true }),
+              );
+          }}
+        />
+      </div>
+    );
   return (
-    <Dialog
-      title={custom ? (field ? "Edit field" : "Add field") : "Add a reader"}
-      close={close}
-    >
-      <form
-        onSubmit={(e) => {
+    <button
+      ref={trigger}
+      className={s.cell + " " + className}
+      title={field.hint ?? "Edit " + field.label.toLowerCase()}
+      onClick={() => edit(true)}
+      onKeyDown={(e) => {
+        if (e.key === "F2") {
           e.preventDefault();
-          if (!disabled) save();
-        }}
-      >
-        {!custom && (
-          <label>
-            Access by
-            <select
-              value={by}
-              onChange={(e) => {
-                setBy(e.target.value as typeof by);
-                rename("");
-              }}
-            >
-              <option>Roles</option>
-              <option>Attributes</option>
-            </select>
-          </label>
-        )}
-        <label>
-          {custom ? "Field name" : attributes ? "Attribute name" : "Role name"}
-          <input
-            required
-            readOnly={!!field}
-            value={name}
-            placeholder={
-              custom
-                ? "e.g. Status"
-                : attributes
-                  ? "Find or create an attribute"
-                  : "Find or create a role"
-            }
-            onChange={(e) => {
-              const next = e.target.value;
-              rename(next);
-              if (custom) {
-                const match = fields.find((f) => label(f.name) === label(next));
-                if (match || existing) setValue(match?.values[o.id] ?? "");
-              }
-            }}
-          />
-        </label>
-        {!field && !existing && (
-          <div className={s.choices}>
-            {choices
-              .filter((x) => label(x.name).includes(label(name)))
-              .map((x) => (
-                <button
-                  type="button"
-                  key={x.id}
-                  onClick={() => {
-                    rename(x.name);
-                    if ("values" in x) setValue(x.values[o.id] ?? "");
-                  }}
-                >
-                  {x.name}
-                </button>
-              ))}
-          </div>
-        )}
-        {custom ? (
-          <>
-            <label>
-              Value
-              <input
-                required
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </label>
-            {reserved ? (
-              <small role="alert">
-                This is a built-in column in Objects. Choose another name.
-              </small>
-            ) : (
-              <small>
-                {existing
-                  ? "Updates this value on " + o.name + "."
-                  : "Creates a column in Objects and sets its value on " +
-                    o.name +
-                    "."}
-              </small>
-            )}
-          </>
-        ) : (
-          <>
-            {switching && (
-              <small role="alert">
-                {o.name} will use {by.toLowerCase()} for all permissions.
-                Existing {by.toLowerCase()} grants will apply. {currentMode}{" "}
-                will be inactive until you switch back.
-              </small>
-            )}
-            <small>
-              {already
-                ? name +
-                  " can already read " +
-                  o.name +
-                  " under these settings."
-                : existing || !name.trim()
-                  ? "Grants Read on " + o.name + "."
-                  : "Creates a new " +
-                    noun +
-                    " with Read on " +
-                    o.name +
-                    " only."}
-            </small>
-          </>
-        )}
-        <footer>
-          {field && (
-            <button
-              type="button"
-              className={ui.danger}
-              onClick={() => {
-                const values = { ...field.values };
-                delete values[o.id];
-                c.update({
-                  ...c.m,
-                  tables: {
-                    ...t,
-                    columns: t.columns.map((col) =>
-                      col === field ? { ...col, values } : col,
-                    ),
-                  },
-                });
-                close();
-              }}
-            >
-              Clear value
-            </button>
-          )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className={ui.primary} disabled={disabled}>
-            {submit}
-          </button>
-        </footer>
-      </form>
-    </Dialog>
+          edit(true);
+        }
+      }}
+    >
+      {children ?? field.value}
+    </button>
   );
 }
 
@@ -307,7 +93,7 @@ type Props = {
   o: Obj;
   active?: string;
   input: (field: "actions" | "views" | "access") => ReactNode;
-  request: (r: CardRequest) => void;
+  request: (r: GrantRequest) => void;
   measure: (id: string, height: number) => void;
 };
 
@@ -318,11 +104,20 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
   );
   const [adding, add] = useState<"actions" | "views">();
   const t = c.m.tables!;
-  const attributes = o.accessBy === "Attributes";
-  const readers = attributes
-    ? t.attributes.filter((a) => grants(a, o.id, "Read"))
-    : t.roles.filter((r) => r.grants[o.id]?.includes("R"));
-  const fields = items(c).filter((x) => x.values[o.id]?.trim());
+  const order = t.cardOrder?.[o.id];
+  const activeGroups = principals(t, o);
+  const actions = t.actions.filter((a) => a.object === o.id);
+  const allowed = actions.map((a) => actionAccess(t, o, a).selected);
+  const updateTables = (values: Partial<Tables>) =>
+    c.update({ ...c.m, tables: { ...t, ...values } });
+  function orderBy(group: AccessGroup, rows: { id: string }[]) {
+    updateTables({
+      cardOrder: {
+        ...t.cardOrder,
+        [o.id]: { ...order, [group]: rows.map((row) => row.id) },
+      },
+    });
+  }
   const expanded = opened.size > 0 || !!active;
   useLayoutEffect(() => {
     const root = node.current!;
@@ -350,13 +145,14 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
     const Icon = {
       actions: Zap,
       views: PanelsTopLeft,
-      fields: List,
-      access: attributes ? Tags : Users,
+      attributes: Tags,
+      roles: Users,
     }[id];
-    const open = opened.has(id) || active === id;
-    const field = id === "access" && attributes ? "permissions" : id;
-    const summary =
-      names.join(", ") || (id === "access" && !attributes ? o.access : "");
+    const field =
+      id === "attributes" ? "permissions" : id === "roles" ? "access" : id;
+    const editing = active === field && field !== "permissions";
+    const open = opened.has(id) || editing;
+    const summary = names.join(", ");
     return (
       <div className={s.section} data-group={id}>
         <div className={s.line}>
@@ -371,11 +167,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             {title}
             <small>{names.length}</small>
           </button>
-          <span
-            className={s.summary}
-            data-field={id === "fields" ? undefined : field}
-            title={summary}
-          >
+          <span className={s.summary} data-field={field} title={summary}>
             {!open && summary}
           </span>
           <button
@@ -384,7 +176,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             title={"Add " + noun + " to " + o.name}
             onClick={() => {
               toggle(id, true);
-              if (id === "fields" || id === "access")
+              if (id === "attributes" || id === "roles")
                 request({ object: o.id, type: id });
               else add(id);
             }}
@@ -394,7 +186,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
         </div>
         {open && (
           <div className={s.details + " nodrag nopan nowheel"}>
-            {active === id && id !== "fields" ? input(id) : body}
+            {editing ? input(field) : body}
           </div>
         )}
       </div>
@@ -402,12 +194,16 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
   }
   function list(id: "actions" | "views") {
     const names = split(o[id]);
+    const rows = opened.has(id)
+      ? t[id].filter((row) => row.object === o.id)
+      : [];
     const noun = id === "actions" ? "action" : "view";
-    const save = (next: string[]) =>
-      c.patch(o.id, { [id]: next.join(id === "views" ? "\n" : ", ") });
+    const title = id === "actions" ? "Actions" : "Views";
+    const validate = (name: string) =>
+      name.includes(",") ? "Use a single name without commas." : undefined;
     return group(
       id,
-      id === "actions" ? "Actions" : "Views",
+      title,
       noun,
       names,
       <>
@@ -417,29 +213,259 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             value=""
             finish={(v) => {
               add(undefined);
-              if (v && split(v).length) save([...names, ...split(v)]);
+              if (v && split(v).length)
+                c.patch(o.id, {
+                  [id]: [...names, ...split(v)].join(
+                    id === "views" ? "\n" : ", ",
+                  ),
+                });
             }}
           />
         )}
-        {names.map((name, i) => (
-          <button
-            className={s.chip}
-            key={i}
-            onClick={() =>
-              c.ask({
-                title: "Edit " + noun,
-                label: noun === "action" ? "Action name" : "View name",
-                value: name,
-                submit: "Save",
-                save: (v) => save(names.map((x, j) => (j === i ? v : x))),
-                remove: () => save(names.filter((_, j) => j !== i)),
-              })
-            }
+        {rows.length ? (
+          <CardRows
+            title={title}
+            rows={rows}
+            reorder={(next) => {
+              // Reuse this object's order slots without renumbering other objects.
+              const slots = rows
+                .map((row) => row.order ?? 0)
+                .sort((a, b) => a - b);
+              let i = 0;
+              c.update(
+                withItems(
+                  c.m,
+                  id,
+                  t[id].map((row) =>
+                    row.object === o.id
+                      ? { ...next[i], order: slots[i++] }
+                      : row,
+                  ),
+                ),
+              );
+            }}
           >
-            {name}
+            {(row) => {
+              const field = {
+                label: id === "actions" ? "Action name" : "View name",
+                value: row.name,
+                validate,
+                save: (name: string) =>
+                  c.update(
+                    withItems(
+                      c.m,
+                      id,
+                      t[id].map((x) => (x === row ? { ...x, name } : x)),
+                    ),
+                  ),
+              };
+              return (
+                <>
+                  <Editable
+                    {...field}
+                    className={id === "actions" ? s.actionName : ""}
+                  />
+                  {id === "actions" && (
+                    <ActionPermissions c={c} object={o} action={row} />
+                  )}
+                  <button
+                    className={s.more}
+                    aria-label={"Options for " + row.name}
+                    title={"Edit or remove " + noun}
+                    onClick={() =>
+                      c.ask({
+                        ...field,
+                        title: "Edit " + noun,
+                        submit: "Save",
+                        remove: () =>
+                          c.update(
+                            withItems(
+                              c.m,
+                              id,
+                              t[id].filter((x) => x !== row),
+                            ),
+                          ),
+                      })
+                    }
+                  >
+                    <Ellipsis aria-hidden />
+                  </button>
+                </>
+              );
+            }}
+          </CardRows>
+        ) : (
+          adding !== id && <small className={s.empty}>No {id} yet</small>
+        )}
+      </>,
+    );
+  }
+  function accessGroup(id: AccessGroup) {
+    const attributes = id === "attributes";
+    const noun = attributes ? "attribute" : "role";
+    const title = attributes ? "Attributes" : "Roles";
+
+    if (!attributes && gated(o)) {
+      const roles = t.roles.filter((r) => qualifies(o, r));
+      return group(
+        id,
+        title,
+        noun,
+        roles.map((x) => x.name),
+        <>
+          <small className={s.empty}>
+            {o.accessBy === "All roles" ? "All roles" : "Selected roles"} ·
+            Attribute required
+          </small>
+          {roles.map((x) => (
+            <div className={s.row} key={x.id}>
+              <button
+                className={s.cell + " " + s.reader}
+                onClick={() => request({ object: o.id, type: id })}
+              >
+                <b style={{ background: x.color }} />
+                {x.name}
+              </button>
+            </div>
+          ))}
+          <button
+            className={s.row + " " + s.manage}
+            onClick={() => request({ object: o.id, type: id })}
+          >
+            Edit role scope
           </button>
-        ))}
-        {!names.length && adding !== id && <small>No {id} yet</small>}
+        </>,
+      );
+    }
+
+    const entries = ordered(
+      activeGroups[id]
+        .map((x) => {
+          const ops = permissionsFor(x, o.id);
+          const assigned = actions.filter((_, i) => allowed[i].includes(x.id));
+          return { ...x, ops, assigned };
+        })
+        .filter((x) => x.ops.length || x.assigned.length),
+      order?.[id],
+    );
+    const selected = entries
+      .filter((x) => x.ops.includes("Read"))
+      .map((x) => x.id);
+
+    function picker(entry: (typeof entries)[number]) {
+      return (
+        <Popup
+          label={entry.name}
+          panelLabel={"Who can read " + o.name}
+          triggerClass={s.cell + " " + s.reader}
+          trigger={
+            <>
+              <b style={{ background: entry.color }} />
+              {entry.name}
+            </>
+          }
+        >
+          {(close) => (
+            <>
+              <strong>Who can read {o.name}</strong>
+              <RecordOptions
+                label={id}
+                choices={activeGroups[id]}
+                selected={selected}
+                change={(key) => {
+                  const choice = activeGroups[id].find((r) => r.id === key)!;
+                  const ops = permissionsFor(choice, o.id);
+                  if (entry.id === key) close();
+                  c.update(
+                    assignPermissions(
+                      c.m,
+                      o,
+                      id,
+                      choice.name,
+                      selected.includes(key)
+                        ? ops.filter((op) => op !== "Read")
+                        : [...ops, "Read"],
+                      key,
+                    ),
+                  );
+                }}
+                create={{
+                  noun,
+                  add: (name) => {
+                    close();
+                    if (!name) return request({ object: o.id, type: id });
+                    c.update(assignPermissions(c.m, o, id, name, ["Read"]));
+                  },
+                }}
+              />
+            </>
+          )}
+        </Popup>
+      );
+    }
+    return group(
+      id,
+      title,
+      noun,
+      entries.map((x) => x.name),
+      <>
+        {entries.length ? (
+          <CardRows
+            title={title}
+            rows={entries}
+            reorder={(next) => orderBy(id, next)}
+          >
+            {(entry) => {
+              const { ops, assigned } = entry;
+              const summary = !ops.length
+                ? "Actions only"
+                : ops.length === 5
+                  ? "All defaults"
+                  : ops.length > 2
+                    ? ops.length + " permissions"
+                    : ops.join(", ");
+              return (
+                <>
+                  {picker(entry)}
+                  <button
+                    className={s.scope}
+                    title={[
+                      ops.join(", "),
+                      assigned.length
+                        ? "Actions · " + assigned.map((a) => a.name).join(", ")
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                    aria-label={
+                      "Edit " + entry.name + " permissions on " + o.name
+                    }
+                    onClick={() =>
+                      request({ object: o.id, type: id, id: entry.id })
+                    }
+                  >
+                    {summary}
+                  </button>
+                </>
+              );
+            }}
+          </CardRows>
+        ) : (
+          <button
+            className={s.row + " " + s.manage}
+            onClick={() => request({ object: o.id, type: id })}
+          >
+            {attributes ? "Add a record attribute…" : "Add a role…"}
+          </button>
+        )}
+        {enabled(o, id) && (
+          <button
+            className={s.row + " " + s.manage}
+            onClick={() => c.showPermissions(o.id, undefined, id)}
+          >
+            Edit {noun} permissions
+          </button>
+        )}
       </>,
     );
   }
@@ -447,55 +473,8 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
     <div className={s.groups} ref={node}>
       {list("actions")}
       {list("views")}
-      {group(
-        "fields",
-        "Fields",
-        "field",
-        fields.map((x) => x.name),
-        <>
-          {!fields.length && <small>No fields yet</small>}
-          {fields.map((x) => (
-            <button
-              key={x.id}
-              className={s.value}
-              onClick={() =>
-                request({ object: o.id, type: "fields", field: x.id })
-              }
-            >
-              <strong>{x.name}</strong>
-              <span>{x.values[o.id]}</span>
-            </button>
-          ))}
-        </>,
-      )}
-      {group(
-        "access",
-        attributes ? "Attributes" : "Roles",
-        attributes ? "attribute" : "role",
-        readers.map((x) => x.name),
-        <>
-          {!attributes && (
-            <small
-              className={s.readLabel}
-              data-field="access"
-              title="Double-click to edit the access label"
-            >
-              {o.access || "Set access label"}
-            </small>
-          )}
-          <small className={s.readLabel}>Can read</small>
-          {readers.map((x) => (
-            <span className={s.chip} key={x.id}>
-              <b style={{ background: x.color }} />
-              {x.name}
-            </span>
-          ))}
-          {!readers.length && <small>No readers</small>}
-          <button className={s.manage} onClick={() => c.showPermissions(o.id)}>
-            Edit permissions
-          </button>
-        </>,
-      )}
+      {accessGroup("attributes")}
+      {accessGroup("roles")}
     </div>
   );
 }

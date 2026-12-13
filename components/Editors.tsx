@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   Maximize2,
 } from "lucide-react";
+import { enabled, modeNames } from "../access";
 import type { Context } from "../main";
 import { icons, key, colors, type Obj, type Link } from "../model";
 import s from "./ui.module.scss";
@@ -189,17 +190,23 @@ export function Inspector(c: Context) {
                 patch({ accessBy: e.target.value as Obj["accessBy"] })
               }
             >
-              <option>Roles</option>
-              <option>Attributes</option>
+              {Object.entries(modeNames).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </select>
           </label>
-          {o.accessBy === "Attributes" ? (
-            <button onClick={() => c.showPermissions(o.id)}>
+          {enabled(o, "attributes") && (
+            <button
+              onClick={() => c.showPermissions(o.id, undefined, "attributes")}
+            >
               <Table2 />
               Edit attribute permissions
               <ArrowUpRight />
             </button>
-          ) : (
+          )}
+          {enabled(o, "roles") && (
             <label>
               Access label
               <input

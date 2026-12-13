@@ -306,17 +306,32 @@ $border: 1px solid #e3e7ef;
     color: #546177;
     margin: 3px;
   }
-  .popup {
+  @at-root .popup.popup {
     position: fixed;
     margin: 0;
     border: $border;
-    box-shadow: 0 6px 22px #14234624;
+    box-shadow:
+      0 2px 5px #24284110,
+      0 12px 32px #2324411c;
     padding: 8px;
     border-radius: 8px;
     color: inherit;
+    background: white;
+    font-size: 13px;
+    letter-spacing: 0;
     width: min(340px, 96vw);
     max-height: min(340px, var(--room));
     overscroll-behavior: contain;
+    > strong {
+      display: block;
+      padding: $xs $xs $sm;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    svg {
+      width: 14px;
+      height: 14px;
+    }
     input,
     textarea {
       width: 100%;
@@ -331,12 +346,27 @@ $border: 1px solid #e3e7ef;
       width: 100%;
       padding: 6px;
       gap: 9px;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      &[aria-pressed="true"] {
+        background: $wash;
+        color: $accent;
+      }
+      &.createOption {
+        color: $accent;
+        font-weight: 530;
+        margin-top: $xs;
+      }
     }
     button:hover,
     button:focus-visible {
       background: #eef2ff;
     }
     .dot {
+      width: $sm;
+      height: $sm;
+      flex: none;
       border-radius: 50%;
     }
     footer {
@@ -659,16 +689,6 @@ $border: 1px solid #e3e7ef;
   }
   .scroll[data-access="true"] thead tr:last-child th:not(:first-child) button {
     justify-content: center;
-  }
-  .popup {
-    padding: $sm;
-    box-shadow:
-      0 2px 5px #24284110,
-      0 12px 32px #2324411c;
-    button[aria-pressed="true"] {
-      background: $wash;
-      color: $accent;
-    }
   }
   .add {
     color: #4e5366;

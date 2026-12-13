@@ -36,8 +36,22 @@ import type { Context } from "../main";
 import { objectColumns, sheets as tabs, sheetIcons } from "../workspace";
 import { RelationshipDialog } from "./Workspace";
 import { RelationshipRow } from "./RelationshipRow";
-import { AccessBar, Attributes, Preview } from "./Access";
-import { canRead, crud, operations, sources, type Attribute } from "../access";
+import { AccessBar, ActionMatrix, Attributes, Preview } from "./Access";
+import {
+  actionAccess,
+  enabled,
+  gated,
+  modeNames,
+  principals,
+  grants,
+  requirement,
+  canRead,
+  assignPermissions,
+  permissionsFor,
+  operations,
+  sources,
+  type Attribute,
+} from "../access";
 import { colors, icons, uid, type Link, type Obj } from "../model";
 import {
   item,
@@ -95,7 +109,7 @@ const fields = {
   },
   Roles: { Role: 200, Color: 120, Order: 80, "Can read": 300, Access: 145 },
   Attributes: {},
-  Access: { Object: 168, "Access by": 132 },
+  Access: { Object: 168, "Access by": 222 },
 };
 type Tab = keyof typeof fields;
 const byOrder = (a: { order?: number }, b: { order?: number }) =>
@@ -184,12 +198,16 @@ export function Table(c: Context) {
   const [tab, setTab] = useState<Tab>(c.session.sheet),
     [role, setRole] = useState(c.session.role);
   const [mode, setMode] = useState(c.session.accessMode);
+  const [actionId, focusAction] = useState<string>();
   const t = c.m.tables!,
     roles = [...t.roles].sort(byOrder);
-  const selectedRole = roles.find((r) => r.id === role);
+  const [paired, pair] = useState(c.session.pairedRole);
   const attribute = t.attributes.find((a) => a.id === role);
+  const pairable =
+    !!attribute && c.m.objects.some((o) => gated(o) || o.accessBy === "Both");
+  const selectedRole = roles.find((r) => r.id === (pairable ? paired : role));
   const preferred =
-    c.m.objects.find((o) => o.accessBy === "Attributes") ?? c.m.objects[0];
+    c.m.objects.find((o) => enabled(o, "attributes")) ?? c.m.objects[0];
   const [scope, setScope] = useState(
     c.session.permissionObject ?? preferred?.id ?? "",
   );
@@ -215,8 +233,9 @@ export function Table(c: Context) {
   useLayoutEffect(() => {
     c.session.sheet = tab;
     c.session.role = role;
+    c.session.pairedRole = paired;
     c.session.accessMode = mode;
-  }, [tab, role, mode]);
+  }, [tab, role, mode, paired]);
   useLayoutEffect(() => {
     if (role && !selectedRole && !attribute) setRole("");
     if (c.focus?.sheet) {
@@ -226,7 +245,16 @@ export function Table(c: Context) {
     }
     if (c.focus?.permissions) {
       const { id } = c.focus;
-      if (c.m.objects.find((o) => o.id === id)?.accessBy === "Attributes")
+      choose(id);
+      focusAction(c.focus.actionId);
+      if (c.focus.actionId) {
+        setTab("Access");
+        setMode("Actions");
+      } else if (
+        c.focus.group === "attributes" ||
+        (!c.focus.group &&
+          c.m.objects.some((o) => o.id === id && enabled(o, "attributes")))
+      )
         goAttributes(id);
       else {
         setRole("");
@@ -307,7 +335,14 @@ export function Table(c: Context) {
         {tab !== "Attributes" && tab !== "Access" && (
           <label>
             <Eye /> View as{" "}
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
+            <select
+              aria-label="View as"
+              value={role}
+              onChange={(e) => {
+                setRole(e.target.value);
+                pair("");
+              }}
+            >
               <option value="">All records</option>
               <optgroup label="Roles">
                 {roles.map((r) => (
@@ -323,6 +358,23 @@ export function Table(c: Context) {
                   </option>
                 ))}
               </optgroup>
+            </select>
+          </label>
+        )}
+        {pairable && tab !== "Attributes" && tab !== "Access" && (
+          <label>
+            Role
+            <select
+              aria-label="View with role"
+              value={selectedRole?.id ?? ""}
+              onChange={(e) => pair(e.target.value)}
+            >
+              <option value="">No role</option>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -344,6 +396,14 @@ export function Table(c: Context) {
           object={object}
           choose={choose}
           preview={(a) => preview(scope, a?.id ?? role)}
+        />
+      ) : tab === "Access" && mode === "Actions" ? (
+        <ActionMatrix
+          key={actionId}
+          c={c}
+          object={object ?? preferred}
+          choose={choose}
+          focusId={actionId}
         />
       ) : tab === "Access" && mode === "Preview" ? (
         <Preview
@@ -471,14 +531,13 @@ function Grid({
     update({ ...m, tables: { ...t, ...patch } });
   const roles = [...t.roles].sort(byOrder),
     sections = [...t.sections].sort(byOrder);
-  const grant = (r: Role, id: string) => r.grants[id] ?? "";
   const byId = new Map(m.objects.map((o) => [o.id, o]));
   const readable = (id: string) => canRead(byId.get(id)!, role, attribute);
   const authority = (o: Obj) =>
     select(
       "Access by for " + o.name,
       o.accessBy ?? "Roles",
-      ["Roles", "Attributes"],
+      Object.entries(modeNames).map(([id, name]) => ({ id, name })),
       (v) => c.patch(o.id, { accessBy: v as Obj["accessBy"] }),
     );
   function attributeCell(o: Obj, attrs: Choice[], prefix = "") {
@@ -610,11 +669,13 @@ function Grid({
           color(c.color(o), (color) => patch({ color })),
           long("Notes", o.notes, (notes) => patch({ notes })),
           authority(o),
-          o.accessBy === "Attributes"
+          enabled(o, "attributes")
             ? attributeCell(
                 o,
-                t.attributes.filter((a) => canRead(o, undefined, a)),
-                "Can read · ",
+                principals(t, o).attributes.filter((a) =>
+                  grants(a, o.id, "Read"),
+                ),
+                gated(o) ? requirement(o, t) + " · " : "Can read · ",
               )
             : text("Access label", o.access, (access) => patch({ access })),
         ],
@@ -725,7 +786,7 @@ function Grid({
       };
     for (const r of [...items].sort(byOrder)) {
       const o = byId.get(r.object)!;
-      const scoped = o.accessBy === "Attributes";
+      const scoped = enabled(o, "attributes");
       if (
         !visible.has(r.object) ||
         ((role || attribute) &&
@@ -734,13 +795,19 @@ function Grid({
         continue;
       const patch = (v: Partial<Item>) =>
         write(items.map((a) => (a === r ? { ...r, ...v } : a)));
+      const access = action ? actionAccess(t, o, r) : undefined;
       rows.push({
         id: r.id,
         group: r.object,
         remove: () => write(items.filter((a) => a !== r)),
         cells: [
           reference("Object", r.object, choices, (object) =>
-            patch({ object, attributes: undefined, roles: undefined }),
+            patch({
+              object,
+              attributes: undefined,
+              roles: undefined,
+              actionOverrides: undefined,
+            }),
           ),
           text(action ? "Action" : "View", r.name, (name) => {
             if (/[,\n]/.test(name))
@@ -751,7 +818,7 @@ function Grid({
             "Kind",
             r.kind,
             action
-              ? [...(scoped ? operations : crud), "Custom"]
+              ? [...operations, "Custom"]
               : [
                   "Card",
                   "Detail",
@@ -763,56 +830,58 @@ function Grid({
                   "Calendar",
                   "Custom",
                 ],
-            (kind) => patch({ kind }),
+            (kind) => patch({ kind, actionOverrides: undefined }),
           ),
           long(action ? "Description" : "Shows", r.description, (description) =>
             patch({ description }),
           ),
-          ...(action
+          ...(access
             ? [
-                scoped
-                  ? r.kind === "Custom"
-                    ? cell(
-                        t.attributes
-                          .filter((a) => r.attributes?.includes(a.id))
-                          .map((a) => a.name)
-                          .join(" "),
-                        <RecordPicker
-                          label="Attributes…"
-                          choices={t.attributes}
-                          selected={r.attributes ?? []}
-                          change={(id) =>
-                            patch({
-                              attributes: toggle(r.attributes ?? [], id),
-                            })
-                          }
-                        />,
-                      )
-                    : attributeCell(o, sources(o, undefined, t.attributes, r))
-                  : cell(
-                      roles
-                        .filter((a) => r.roles?.includes(a.id))
-                        .map((a) => a.name)
-                        .join(" "),
-                      <RecordPicker
-                        label="Roles…"
-                        choices={roles}
-                        selected={r.roles ?? []}
-                        change={(id) =>
-                          patch({ roles: toggle(r.roles ?? [], id) })
-                        }
-                      />,
-                    ),
+                cell(
+                  access.choices
+                    .filter((x) => access.selected.includes(x.id))
+                    .map((x) => x.name)
+                    .join(" "),
+                  <RecordPicker
+                    label={
+                      o.accessBy === "Both"
+                        ? "Roles or attributes…"
+                        : scoped
+                          ? access.operation
+                            ? "Attributes for " + r.name
+                            : "Attributes…"
+                          : "Roles…"
+                    }
+                    choices={
+                      o.accessBy === "Both"
+                        ? access.choices.map((x) => ({
+                            ...x,
+                            name:
+                              x.name +
+                              ("defaults" in x ? " · Attribute" : " · Role"),
+                          }))
+                        : access.choices
+                    }
+                    selected={access.selected}
+                    change={(id) => patch(access.toggle(id))}
+                  />,
+                ),
                 text("Order", String(r.order ?? 0), (v) =>
                   patch({ order: +v }),
                 ),
               ]
             : [
                 scoped
-                  ? attributeCell(
-                      o,
-                      sources(o, undefined, t.attributes, r, true),
-                    )
+                  ? attributeCell(o, [
+                      ...sources(
+                        { ...o, accessBy: "Attributes" },
+                        undefined,
+                        t.attributes,
+                        r,
+                        true,
+                      ),
+                      ...roles.filter((x) => canRead(o, x)),
+                    ])
                   : list(roles.filter((a) => canRead(o, a))),
                 text(
                   "Prototype",
@@ -896,7 +965,7 @@ function Grid({
               className={s.attributeLink}
               onClick={() =>
                 preview(
-                  m.objects.find((o) => o.accessBy !== "Attributes")?.id ?? "",
+                  m.objects.find((o) => enabled(o, "roles"))?.id ?? "",
                   r.id,
                 )
               }
@@ -908,18 +977,21 @@ function Grid({
         ],
       });
   } else {
-    if (!matrix.length && c.visible.some((o) => o.accessBy !== "Attributes"))
+    if (!matrix.length && c.visible.some((o) => enabled(o, "roles")))
       reason = "Add a role in Roles or choose Attributes for an object.";
-    matrix.forEach(() => crud.forEach((k) => headers.push([k[0], 52])));
+    matrix.forEach(() =>
+      operations.forEach((k) =>
+        headers.push(k === "Comment" ? [k, 95] : [k[0], 52]),
+      ),
+    );
     for (const o of c.visible) {
-      const summary =
-        o.accessBy === "Attributes"
-          ? attributeCell(
-              o,
-              t.attributes.filter((a) => canRead(o, undefined, a)),
-              "Can read · ",
-            )
-          : undefined;
+      const summary = !enabled(o, "roles")
+        ? attributeCell(
+            o,
+            principals(t, o).attributes.filter((a) => grants(a, o.id, "Read")),
+            gated(o) ? requirement(o, t) + " · " : "Can read · ",
+          )
+        : undefined;
       rows.push({
         id: o.id,
         attributeSummary: summary?.node,
@@ -933,9 +1005,11 @@ function Grid({
           ),
           authority(o),
           ...matrix.flatMap((r) =>
-            crud.map((k) => {
-              const v = grant(r, o.id),
-                checked = v.includes(k[0]);
+            operations.map((k) => {
+              const ops = enabled(o, "roles", r.id)
+                ? permissionsFor(r, o.id)
+                : [];
+              const checked = ops.includes(k);
               if (summary) return cell(summary.value, null);
               return cell(
                 checked ? k : "",
@@ -945,12 +1019,16 @@ function Grid({
                     type="checkbox"
                     checked={checked}
                     onChange={() =>
-                      patchRole(r, {
-                        grants: {
-                          ...r.grants,
-                          [o.id]: checked ? v.replace(k[0], "") : v + k[0],
-                        },
-                      })
+                      update(
+                        assignPermissions(
+                          m,
+                          o,
+                          "roles",
+                          r.name,
+                          checked ? ops.filter((op) => op !== k) : [...ops, k],
+                          r.id,
+                        ),
+                      )
                     }
                   />
                 </label>,
@@ -1128,18 +1206,18 @@ function Grid({
         </div>
         {!access && !asList && (
           <Popup
-            label="Visible fields"
+            label="Visible columns"
             trigger={
               <>
                 <Columns3 />
-                {hiddenCount ? hiddenCount + " hidden" : "Fields"}
+                {hiddenCount ? hiddenCount + " hidden" : "Columns"}
               </>
             }
           >
             {() => (
               <div className={s.fields}>
                 <header>
-                  Visible fields
+                  Visible columns
                   <button disabled={!hiddenCount} onClick={() => hide([])}>
                     Show all
                   </button>
@@ -1231,7 +1309,7 @@ function Grid({
                   <th />
                   {!matrix.length && <th />}
                   {matrix.map((r) => (
-                    <th key={r.id} colSpan={4}>
+                    <th key={r.id} colSpan={operations.length}>
                       <div className={s.role}>
                         <Dot color={r.color} />
                         {r.name}
@@ -1264,7 +1342,7 @@ function Grid({
                         <button
                           title={
                             access && i > 1 && matrix.length
-                              ? crud[(i - 2) % 4]
+                              ? operations[(i - 2) % operations.length]
                               : "Sort by " + shown[i].name
                           }
                           onClick={h.column.getToggleSortingHandler()}

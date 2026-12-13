@@ -18,7 +18,7 @@
     color: $accent;
     background: $wash;
   }
-  button:last-child {
+  button:not([aria-pressed]) {
     margin-left: auto;
   }
 }
@@ -106,6 +106,18 @@
       border-radius: 7px;
       border-color: #d8dae5;
       min-width: 130px;
+    }
+  }
+  .scopeButton {
+    color: $accent;
+    background: $wash;
+    padding: $sm $md;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+    font-weight: 540;
+    svg {
+      flex: none;
     }
   }
   .previewLink {
@@ -235,6 +247,57 @@
       color: $muted;
       button {
         padding: 5px;
+        &:hover {
+          color: $accent;
+          background: $wash;
+        }
+      }
+    }
+  }
+  .grid.actions {
+    th {
+      height: 42px;
+      min-width: 114px;
+      span {
+        display: inline-block;
+        width: $sm;
+        height: $sm;
+        background: $muted;
+        border-radius: 50%;
+        margin-right: 7px;
+      }
+    }
+    tr > :first-child {
+      width: 220px;
+    }
+    td {
+      height: 56px;
+    }
+    tbody tr:focus-within td:first-child {
+      box-shadow: inset 3px 0 $accent;
+      background: #f8f7ff;
+    }
+    .actionLabel {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: $xs;
+      padding: $sm $md $sm $lg;
+      div {
+        min-width: 0;
+      }
+      strong,
+      small {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      small {
+        margin-top: 3px;
+        font-size: 11px;
+      }
+      button {
+        color: $muted;
         &:hover {
           color: $accent;
           background: $wash;

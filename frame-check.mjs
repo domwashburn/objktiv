@@ -66,7 +66,7 @@ try {
   await p.waitForTimeout(650);
   const sharing = frame("Sharing");
   const base = await dimensions(sharing);
-  const panels = ["Actions", "Views", "Fields", "Roles"];
+  const panels = ["Actions", "Views", "Attributes", "Roles"];
   for (const panel of panels) {
     const before = await dimensions(sharing);
     await click(5, panel);

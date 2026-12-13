@@ -40,10 +40,11 @@ export function workspace() {
     scope: JSON.stringify(["", ""]),
     sheet: "Objects" as Sheet,
     role: "",
+    pairedRole: "",
     rows: [] as string[],
     cardSections: new Map<string, Set<string>>(),
     relationshipList: false,
-    accessMode: "Matrix" as "Matrix" | "Preview",
+    accessMode: "Matrix" as "Matrix" | "Actions" | "Preview",
     permissionObject: undefined as string | undefined,
     sheets: new Map<Sheet, SheetState>(),
   };
@@ -60,6 +61,6 @@ export const objectColumns = {
   Aliases: 160,
   Color: 112,
   Notes: 220,
-  "Access by": 135,
+  "Access by": 222,
   "Access label": 135,
 };
