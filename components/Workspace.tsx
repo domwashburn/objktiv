@@ -18,7 +18,10 @@ export function Dialog({
   useEffect(() => {
     const el = panel.current!;
     el.showModal();
-    el.querySelector<HTMLElement>("input,select")?.focus();
+    (
+      el.querySelector<HTMLElement>("[data-default-focus]") ??
+      el.querySelector<HTMLElement>("input,select,textarea")
+    )?.focus();
     return () => el.close();
   }, []);
   return (

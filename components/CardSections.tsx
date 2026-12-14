@@ -1,7 +1,9 @@
+import { structureHeight } from "../collision";
+import { Structure } from "./Structure";
+import { RowTools, rowProps } from "./RowTools";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronRight,
-  Ellipsis,
   PanelsTopLeft,
   Plus,
   Tags,
@@ -75,9 +77,10 @@ function Editable({
       ref={trigger}
       className={s.cell + " " + className}
       title={field.hint ?? "Edit " + field.label.toLowerCase()}
-      onClick={() => edit(true)}
+      onClick={(e) => e.currentTarget.focus({ preventScroll: true })}
+      onDoubleClick={() => edit(true)}
       onKeyDown={(e) => {
-        if (e.key === "F2") {
+        if (e.key === "F2" || e.key === "Enter") {
           e.preventDefault();
           edit(true);
         }
@@ -121,9 +124,9 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
   const expanded = opened.size > 0 || !!active;
   useLayoutEffect(() => {
     const root = node.current!;
-    const sync = () => measure(o.id, root.offsetHeight - 104);
+    const sync = () => measure(o.id, root.offsetHeight - 104 - structureHeight);
     sync();
-    if (!expanded) return;
+
     const observer = new ResizeObserver(sync);
     observer.observe(root);
     return () => observer.disconnect();
@@ -268,28 +271,31 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
                   {id === "actions" && (
                     <ActionPermissions c={c} object={o} action={row} />
                   )}
-                  <button
-                    className={s.more}
-                    aria-label={"Options for " + row.name}
-                    title={"Edit or remove " + noun}
-                    onClick={() =>
-                      c.ask({
-                        ...field,
-                        title: "Edit " + noun,
-                        submit: "Save",
-                        remove: () =>
-                          c.update(
-                            withItems(
-                              c.m,
-                              id,
-                              t[id].filter((x) => x !== row),
-                            ),
-                          ),
-                      })
+                  <RowTools
+                    name={row.name}
+                    noun={noun}
+                    detail={"Remove “" + row.name + "” from " + o.name + "?"}
+                    options={[
+                      [
+                        "Rename",
+                        () =>
+                          c.ask({
+                            ...field,
+                            title: "Edit " + noun,
+                            submit: "Save",
+                          }),
+                      ],
+                    ]}
+                    remove={() =>
+                      c.update(
+                        withItems(
+                          c.m,
+                          id,
+                          t[id].filter((x) => x.id !== row.id),
+                        ),
+                      )
                     }
-                  >
-                    <Ellipsis aria-hidden />
-                  </button>
+                  />
                 </>
               );
             }}
@@ -302,9 +308,46 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
   }
   function accessGroup(id: AccessGroup) {
     const attributes = id === "attributes";
-    const noun = attributes ? "attribute" : "role";
-    const title = attributes ? "Attributes" : "Roles";
+    const noun = attributes ? "access level" : "role";
+    const title = attributes ? "Access" : "Roles";
 
+    function removal(entry: { name: string; id: string }) {
+      const scopedRole = !attributes && gated(o);
+      const ids = t[id]
+        .filter(
+          (x) =>
+            x.id !== entry.id &&
+            (scopedRole
+              ? "grants" in x && qualifies(o, x)
+              : enabled(o, id, x.id)),
+        )
+        .map((x) => x.id);
+      return (
+        <RowTools
+          name={entry.name}
+          noun={noun}
+          detail={
+            "Remove “" +
+            entry.name +
+            "” from " +
+            o.name +
+            "? Its shared definition and permissions on other objects will be preserved."
+          }
+          options={[
+            [
+              "Edit permissions",
+              () => request({ object: o.id, type: id, id: entry.id }),
+            ],
+          ]}
+          remove={() =>
+            c.patch(o.id, {
+              ...(scopedRole ? { accessBy: "Selected roles" as const } : {}),
+              scopes: { ...o.scopes, [scopedRole ? "eligible" : id]: ids },
+            })
+          }
+        />
+      );
+    }
     if (!attributes && gated(o)) {
       const roles = t.roles.filter((r) => qualifies(o, r));
       return group(
@@ -315,19 +358,25 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
         <>
           <small className={s.empty}>
             {o.accessBy === "All roles" ? "All roles" : "Selected roles"} ·
-            Attribute required
+            Access level required
           </small>
-          {roles.map((x) => (
-            <div className={s.row} key={x.id}>
-              <button
-                className={s.cell + " " + s.reader}
-                onClick={() => request({ object: o.id, type: id })}
-              >
-                <b style={{ background: x.color }} />
-                {x.name}
-              </button>
-            </div>
-          ))}
+          <div data-rows>
+            {roles.map((x) => (
+              <div className={s.row} key={x.id} {...rowProps(x.name)}>
+                <button
+                  className={s.cell + " " + s.reader}
+                  onClick={(e) =>
+                    e.currentTarget.focus({ preventScroll: true })
+                  }
+                  onDoubleClick={() => request({ object: o.id, type: id })}
+                >
+                  <b style={{ background: x.color }} />
+                  {x.name}
+                </button>
+                {removal(x)}
+              </div>
+            ))}
+          </div>
           <button
             className={s.row + " " + s.manage}
             onClick={() => request({ object: o.id, type: id })}
@@ -355,6 +404,8 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
     function picker(entry: (typeof entries)[number]) {
       return (
         <Popup
+          selectFirst
+          description="Double-click or press Enter to change Read permissions"
           label={entry.name}
           panelLabel={"Who can read " + o.name}
           triggerClass={s.cell + " " + s.reader}
@@ -369,7 +420,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             <>
               <strong>Who can read {o.name}</strong>
               <RecordOptions
-                label={id}
+                label={attributes ? "access levels" : id}
                 choices={activeGroups[id]}
                 selected={selected}
                 change={(key) => {
@@ -446,6 +497,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
                   >
                     {summary}
                   </button>
+                  {removal(entry)}
                 </>
               );
             }}
@@ -455,7 +507,7 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             className={s.row + " " + s.manage}
             onClick={() => request({ object: o.id, type: id })}
           >
-            {attributes ? "Add a record attribute…" : "Add a role…"}
+            {attributes ? "Add an access level…" : "Add a role…"}
           </button>
         )}
         {enabled(o, id) && (
@@ -471,10 +523,26 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
   }
   return (
     <div className={s.groups} ref={node}>
+      <Structure
+        only="fields"
+        cardMode
+        model={c.m}
+        o={o}
+        change={c.update}
+        go={c.select}
+      />
       {list("actions")}
       {list("views")}
       {accessGroup("attributes")}
       {accessGroup("roles")}
+      <Structure
+        only="related"
+        cardMode
+        model={c.m}
+        o={o}
+        change={c.update}
+        go={c.select}
+      />
     </div>
   );
 }

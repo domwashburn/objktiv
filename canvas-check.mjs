@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const browser = await chromium.launch({
@@ -12,6 +13,7 @@ try {
   });
   p.setDefaultTimeout(4000);
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   const nodes = p.locator(".react-flow__node");
   const workspace = nodes.filter({ hasText: "Workspace" }).first();
   await workspace.waitFor();

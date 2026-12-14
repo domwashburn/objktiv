@@ -1,0 +1,202 @@
+@use "tokens" as *;
+
+.overview.overview {
+  background: white;
+  border: 1px solid $line;
+  border-radius: $md;
+  overflow: hidden;
+  --inset: clamp(20px, 2.2vw, 32px);
+  .brief {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+  }
+  section {
+    min-width: 0;
+    padding: var(--inset);
+  }
+  header,
+  h2,
+  .row strong {
+    display: flex;
+    align-items: center;
+    gap: $sm;
+  }
+  header {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-bottom: $lg;
+    button {
+      padding: $xs;
+      font-size: 12px;
+      color: $accent;
+      font-weight: 530;
+      gap: 6px;
+      svg {
+        width: 14px;
+        height: 14px;
+      }
+    }
+  }
+  h3 {
+    margin: $xl 0 $xs;
+    font-size: 13px;
+    font-weight: 620;
+  }
+  p {
+    font-size: 14px;
+    white-space: pre-line;
+    line-height: 1.6;
+    color: #535669;
+  }
+  .lead {
+    color: $ink;
+    font-size: 18px;
+    line-height: 1.45;
+    font-weight: 510;
+    letter-spacing: -0.45px;
+    white-space: pre-line;
+  }
+  .triggers {
+    border-top: 1px solid $line;
+    padding-top: $xl;
+    margin-top: 24px;
+    div {
+      display: grid;
+      grid-template-columns: minmax(110px, 32%) 1fr;
+      gap: $sm;
+      margin-top: $md;
+    }
+    span {
+      color: $muted;
+    }
+  }
+  strong {
+    font-weight: 560;
+  }
+  .details {
+    background: #fafafd;
+    border-left: 1px solid $line;
+    dl {
+      margin: 0;
+      display: grid;
+      grid-template-columns: minmax(104px, 31%) 1fr;
+      gap: $lg $md;
+      line-height: 1.55;
+    }
+    dt {
+      color: $muted;
+    }
+    dd {
+      margin: 0;
+      font-weight: 510;
+      a {
+        display: inline;
+        white-space: normal;
+        color: $accent;
+        padding: 0;
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+    .callers {
+      display: grid;
+      gap: $xs;
+      > span {
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+      }
+      svg {
+        align-self: flex-start;
+      }
+    }
+    svg {
+      width: 15px;
+    }
+    .scope {
+      white-space: normal;
+      text-align: left;
+      padding: 0;
+      svg {
+        color: $muted;
+        width: 13px;
+      }
+      &:hover {
+        color: $accent;
+      }
+    }
+  }
+  small {
+    display: block;
+    font-size: 12px;
+    color: #905309;
+    font-weight: 460;
+  }
+  .permissions {
+    border-top: 1px solid $line;
+    > label {
+      max-width: 240px;
+      margin-bottom: $lg;
+    }
+    > small {
+      margin-top: $md;
+    }
+  }
+  .labels,
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1fr 1fr;
+    gap: $xs $lg;
+    align-items: start;
+  }
+  .labels {
+    font-weight: 550;
+    color: $muted;
+    font-size: 12px;
+    padding: $xs 0 $sm;
+  }
+  .row {
+    border-top: 1px solid $line;
+    padding: $md 0;
+    &:last-child {
+      padding-bottom: 0;
+    }
+    p,
+    small {
+      grid-column: 1 / -1;
+      font-size: 12px;
+      margin: 0;
+    }
+  }
+  @container (width < 780px) {
+    .brief {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .details {
+      border-left: none;
+      border-top: 1px solid $line;
+    }
+  }
+  @container (width < 600px) {
+    --inset: #{$lg};
+    .labels {
+      display: none;
+    }
+    .row,
+    .triggers div {
+      grid-template-columns: 1fr;
+    }
+    .row strong {
+      margin-bottom: $xs;
+    }
+    .row span {
+      display: grid;
+      grid-template-columns: 95px 1fr;
+      &::before {
+        content: attr(data-label);
+        color: $muted;
+      }
+    }
+  }
+}

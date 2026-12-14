@@ -38,7 +38,10 @@ export function RelationshipRow({
         <span>
           {label.trim() || <i aria-label="Unlabeled relationship">{symbol}</i>}
         </span>{" "}
-        <strong>{name(target)}</strong>
+        <strong>
+          {name(target)}
+          {link.localName && " · " + link.localName}
+        </strong>
       </span>
       <ChevronRight />
     </button>

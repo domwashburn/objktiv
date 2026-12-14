@@ -27,6 +27,27 @@ import { SidebarDrag } from "./SidebarDrag";
 import { Rename } from "./Rename";
 import { moveSection, moveObject } from "../sections";
 
+export function SidebarStatus({
+  status,
+  showHelp,
+}: Pick<Context, "status" | "showHelp">) {
+  return (
+    <div className={s.status}>
+      {status.startsWith("Save failed") ? (
+        <CircleAlert color="#bf3717" />
+      ) : status === "Saving…" ? (
+        <Loader />
+      ) : (
+        <CheckCheck />
+      )}
+      {status}
+      <button title="Keyboard shortcuts" onClick={() => showHelp(true)}>
+        <CircleHelp />
+      </button>
+    </div>
+  );
+}
+
 export function Sidebar(c: Context) {
   const normalGroups = useState<string[]>([]);
   const searchGroups = useState<string[]>([]);
@@ -93,6 +114,7 @@ export function Sidebar(c: Context) {
       if (adjacent) reorder(id, adjacent, after);
     }
   }
+  if (c.isAgents) return null;
   const groups = Array.from(
     new Set([...c.m.sections, ...c.m.objects.map((o) => o.section), ""]),
   );
@@ -302,19 +324,7 @@ export function Sidebar(c: Context) {
             </kbd>
             drag to connect objects
           </div>
-          <div className={s.status}>
-            {c.status.startsWith("Save failed") ? (
-              <CircleAlert color="#bf3717" />
-            ) : c.status === "Saving…" ? (
-              <Loader />
-            ) : (
-              <CheckCheck />
-            )}
-            {c.status}
-            <button title="Keyboard shortcuts" onClick={() => c.showHelp(true)}>
-              <CircleHelp />
-            </button>
-          </div>
+          <SidebarStatus status={c.status} showHelp={c.showHelp} />
         </aside>
       )}
     </>

@@ -1,0 +1,76 @@
+@use "tokens" as *;
+
+.create.create.create {
+  width: min(480px, 94vw);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  form {
+    gap: $xl;
+  }
+  .templates {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $sm;
+    margin-bottom: $sm;
+    button {
+      justify-content: center;
+      border: 1px solid $line;
+      font-weight: 540;
+      padding: $md $xs;
+      &[aria-pressed="true"] {
+        border-color: $accent;
+        background: $wash;
+        color: $accent;
+      }
+    }
+  }
+  p {
+    margin: 0;
+    color: $muted;
+  }
+  .note,
+  .parent {
+    display: flex;
+    gap: $sm;
+    color: $muted;
+    align-items: flex-start;
+    svg {
+      color: $accent;
+    }
+  }
+  .parent {
+    flex-wrap: wrap;
+    strong {
+      color: $ink;
+    }
+  }
+  label {
+    color: $ink;
+    font-size: 13px;
+  }
+  textarea {
+    line-height: 1.5;
+    resize: vertical;
+    font-weight: 420;
+    font-size: 14px;
+    min-height: 64px;
+  }
+  footer {
+    padding-top: $lg;
+    border-top: 1px solid $line;
+    margin-top: 0;
+  }
+  @media (max-width: 455px) {
+    > div {
+      padding: $lg;
+    }
+    .templates button {
+      flex-direction: column;
+      gap: $xs;
+      font-size: 12px;
+    }
+    form {
+      gap: $lg;
+    }
+  }
+}

@@ -94,7 +94,7 @@ export function AccessBar({
       {mode !== "Actions" && (
         <button onClick={attributes}>
           <Tags />
-          Attribute permissions
+          Access level permissions
           <ArrowUpRight />
         </button>
       )}
@@ -120,7 +120,10 @@ function EditAttribute({
     (x) => x !== a && x.name.toLowerCase() === name.trim().toLowerCase(),
   );
   return (
-    <Dialog title={existing ? "Edit attribute" : "New attribute"} close={close}>
+    <Dialog
+      title={existing ? "Edit access level" : "New access level"}
+      close={close}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -136,7 +139,7 @@ function EditAttribute({
       >
         <div className={s.inputs}>
           <label>
-            Attribute name
+            Access level name
             <input
               placeholder="e.g. Reviewer"
               value={name}
@@ -154,12 +157,12 @@ function EditAttribute({
           </label>
         </div>
         {duplicate && (
-          <small role="alert">This attribute already exists.</small>
+          <small role="alert">This access level already exists.</small>
         )}
         <small>
           {existing
             ? "Changes apply across all objects."
-            : "New attributes start with no permissions. Set them in the grid."}
+            : "New access levels start with no permissions. Set them in the grid."}
         </small>
         <footer>
           {existing && (
@@ -171,14 +174,14 @@ function EditAttribute({
                 close();
               }}
             >
-              Delete attribute
+              Delete access level
             </button>
           )}
           <button type="button" onClick={close}>
             Cancel
           </button>
           <button className={ui.primary} disabled={!name.trim() || duplicate}>
-            {existing ? "Save changes" : "Add attribute"}
+            {existing ? "Save changes" : "Add access level"}
           </button>
         </footer>
       </form>
@@ -202,7 +205,7 @@ function ObjectPicker({
         value={object?.id ?? ""}
         onChange={(e) => choose(e.target.value)}
       >
-        {defaults && <option value="">Attribute defaults</option>}
+        {defaults && <option value="">Access level defaults</option>}
         {c.m.objects.map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}
@@ -268,9 +271,9 @@ export function ActionMatrix({
           <p>
             Choose which{" "}
             {object.accessBy === "Both"
-              ? "roles or attributes"
+              ? "roles or access levels"
               : scoped
-                ? "attributes"
+                ? "access levels"
                 : "roles"}{" "}
             allow each action on {object.name}.{" "}
             {gated(object) && "An eligible role is also required."}
@@ -295,7 +298,7 @@ export function ActionMatrix({
             )
           }
         >
-          {scoped ? <Tags /> : <Users />} {scoped ? "Attribute" : "Role"}{" "}
+          {scoped ? <Tags /> : <Users />} {scoped ? "Access level" : "Role"}{" "}
           permissions
         </button>
       </div>
@@ -305,7 +308,8 @@ export function ActionMatrix({
         </p>
       ) : !choices.length ? (
         <p>
-          Add {scoped ? "an attribute" : "a role"} to start assigning actions.
+          Add {scoped ? "an access level" : "a role"} to start assigning
+          actions.
         </p>
       ) : (
         <>
@@ -319,7 +323,7 @@ export function ActionMatrix({
                 {!!attributes.length && !!roles.length && (
                   <tr>
                     <th />
-                    <th colSpan={attributes.length}>Attributes</th>
+                    <th colSpan={attributes.length}>Access levels</th>
                     <th data-group="actions" colSpan={roles.length}>
                       Roles
                     </th>
@@ -465,13 +469,13 @@ export function Attributes({
               });
             } else save({ attributes });
             if (attributes.length < t.attributes.length)
-              c.notify("Attribute deleted");
+              c.notify("Access level deleted");
           }}
         />
       )}
       <div className={s.heading}>
         <div>
-          <h2>Attribute permissions</h2>
+          <h2>Access level permissions</h2>
           <p>Permissions follow a person’s relationship to each record.</p>
         </div>
         <button
@@ -487,7 +491,7 @@ export function Attributes({
           }
         >
           <Plus />
-          Add attribute
+          Add access level
         </button>
       </div>
       <div className={s.toolbar}>
@@ -521,7 +525,7 @@ export function Attributes({
       {!enabled && (
         <div className={s.notice}>
           <Users />
-          Roles control access to {scope}. Switch to Attributes to use this
+          Roles control access to {scope}. Switch to Access levels to use this
           grid.
         </div>
       )}
@@ -529,7 +533,7 @@ export function Attributes({
         <table
           onKeyDown={navigateCells}
           className={s.grid}
-          aria-label="Attribute permissions"
+          aria-label="Access level permissions"
         >
           <thead>
             {object && (
@@ -552,7 +556,7 @@ export function Attributes({
               </tr>
             )}
             <tr>
-              <th>Attribute</th>
+              <th>Access level</th>
               {defaults.map(({ op, name }) => (
                 <th key={op} title={op}>
                   {name}
@@ -593,7 +597,7 @@ export function Attributes({
                             changed?.[k] !== undefined
                               ? "Customized for " + scope
                               : object
-                                ? "Uses attribute defaults"
+                                ? "Uses access level defaults"
                                 : undefined
                           }
                         >
@@ -699,11 +703,11 @@ export function Attributes({
                 : object.accessBy === "Both"
                   ? "Role grants also apply."
                   : "Role grants do not apply.")
-            : "Attribute settings are inactive while Roles is selected."}
+            : "Access level settings are inactive while Roles is selected."}
       </p>
       {object && (
         <button className={s.defaults} onClick={() => choose("")}>
-          Edit attribute defaults
+          Edit access level defaults
           <ArrowUpRight />
         </button>
       )}
@@ -801,7 +805,7 @@ export function Preview({
           <header>
             {byAttribute ? <Tags /> : <Users />}
             <strong>
-              {byAttribute ? "Attributes on this record" : "Role access"}
+              {byAttribute ? "Access levels on this record" : "Role access"}
             </strong>
             {byAttribute && (
               <button disabled={!held.length} onClick={() => setIds([])}>
@@ -831,15 +835,15 @@ export function Preview({
           <p>
             {gated(object)
               ? qualifies(object, role)
-                ? "Role requirement met. Grants come from the selected attributes."
+                ? "Role requirement met. Grants come from the selected access levels."
                 : "Role requirement not met. Eligible roles · " +
                   requirement(object, t)
               : object.accessBy === "Both"
-                ? "Grants from the role and selected attributes combine."
+                ? "Grants from the role and selected access levels combine."
                 : byAttribute
-                  ? "Only selected attributes grant access. Roles have no effect on this record."
+                  ? "Only selected access levels grant access. Roles have no effect on this record."
                   : role
-                    ? "This object uses role permissions. Attributes have no effect."
+                    ? "This object uses role permissions. Access levels have no effect."
                     : "Add a role in Roles to preview role permissions."}
           </p>
         </section>

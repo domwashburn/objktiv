@@ -3,6 +3,8 @@ import type { Obj } from "./model";
 import { sectionAt, type Frame } from "./sections";
 
 export const cardWidth = 284;
+// Preserve saved coordinates and insert the two additional headings as view space.
+export const structureHeight = 2 * 26;
 // Expansion is view state. Never write measured heights to the model.
 type CanvasObject = Obj & { extraHeight?: number };
 export const cardHeight = (o: CanvasObject, compact: boolean) =>
@@ -185,7 +187,7 @@ export function expandedLayout(
   function rowGaps(skip?: string) {
     const rows = new Map<number, number>();
     for (const o of objects) {
-      const extra = heights.get(o.id);
+      const extra = structureHeight + (heights.get(o.id) ?? 0);
       if (compact || o.collapsed || !extra || o.id === skip) continue;
       const bottom = o.y + cardHeight(o, false);
       rows.set(bottom, Math.max(rows.get(bottom) ?? 0, extra));
@@ -203,7 +205,7 @@ export function expandedLayout(
   }
   function savedY(y: number, moving?: string) {
     // A card cannot be below its own expansion after it moves.
-    const offsets = moving && heights.has(moving) ? rowGaps(moving) : gaps;
+    const offsets = moving ? rowGaps(moving) : gaps;
     for (const [at, size] of offsets) {
       if (at > y) break;
       y = Math.max(at, y - size);
@@ -215,7 +217,7 @@ export function expandedLayout(
     : objects.map((o) => ({
         ...o,
         y: displayY(o.y),
-        extraHeight: heights.get(o.id),
+        extraHeight: structureHeight + (heights.get(o.id) ?? 0),
       }));
   // Fold the bottom margin with a collapsed last row. Keep any explicit
   // extra space from a manual resize, and leave empty sections intact.

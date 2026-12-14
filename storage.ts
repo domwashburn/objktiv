@@ -1,41 +1,29 @@
 import type { Model } from "./model";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
-const local = new Promise<IDBDatabase>((resolve, reject) => {
-  const r = indexedDB.open("objectify", 1);
-  r.onupgradeneeded = () => r.result.createObjectStore("models");
-  r.onsuccess = () => resolve(r.result);
-  r.onerror = reject;
-});
-export async function load() {
-  const db = await local;
-  return new Promise<Model | undefined>((resolve, reject) => {
-    const r = db.transaction("models").objectStore("models").get("active");
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = reject;
-  });
-}
-export async function save(m: Model) {
-  const t = (await local).transaction("models", "readwrite");
-  t.objectStore("models").put(m, "active");
-  return new Promise<void>((resolve, reject) => {
-    t.oncomplete = () => resolve();
-    t.onabort = reject;
-  });
-}
-const connection = import("@duckdb/duckdb-wasm").then(async (d) => {
+async function connect() {
+  const d = await import("@duckdb/duckdb-wasm");
   const db = new d.AsyncDuckDB(new d.VoidLogger(), new Worker(worker));
-  await db.instantiate(wasm);
-  return db.connect();
-});
+  try {
+    await db.instantiate(wasm);
+    return await db.connect();
+  } catch (error) {
+    await db.terminate();
+    throw error;
+  }
+}
+let connection: Awaited<ReturnType<typeof connect>> | undefined;
 
 const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 let pending = Promise.resolve();
 let current: Model | undefined;
 // Keep the analytical tables in the worker. IndexedDB holds the durable snapshot including media.
 export function search(m: Model, q: string) {
+  // The offline installer already downloads DuckDB. Start the worker on
+  // the first actual query and allow another attempt if setup was interrupted.
+  if (!q) return Promise.resolve([]);
   const task = pending.then(async () => {
-    const db = await connection;
+    const db = (connection ??= await connect());
     if (current !== m) {
       const table = (name: string, columns: string[], rows: string[][]) => {
         const schema = columns.map((col) => '"' + col + '" VARCHAR').join(",");
@@ -83,7 +71,6 @@ export function search(m: Model, q: string) {
       await db.query(sql);
       current = m;
     }
-    if (!q) return [];
     const result = await db.query(
       `SELECT id FROM objects WHERE contains(lower(concat_ws(' ', name, definition, section, views, actions, "access")),lower(${quote(q)}))`,
     );

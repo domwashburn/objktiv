@@ -1,4 +1,5 @@
 import { lazy } from "react";
+export const Agents = lazy(() => import("./Agents"));
 export const Diagram = lazy(() =>
   import("./Diagram").then(({ Diagram }) => ({ default: Diagram })),
 );

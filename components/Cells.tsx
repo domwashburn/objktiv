@@ -9,16 +9,20 @@ export function Dot({ color }: { color?: string }) {
 export function Popup({
   label,
   description,
+  selectFirst = false,
   panelLabel = "Edit " + label,
   triggerClass = s.trigger,
+  width,
   trigger,
   children,
   save,
 }: {
   label: string;
   description?: string;
+  selectFirst?: boolean;
   panelLabel?: string;
   triggerClass?: string;
+  width?: number;
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   save?: () => void;
@@ -34,6 +38,10 @@ export function Popup({
         aria-expanded={open}
         className={triggerClass}
         onClick={(e) => {
+          if (selectFirst && e.detail === 1) {
+            e.currentTarget.focus({ preventScroll: true });
+            return;
+          }
           const panel = ref.current!,
             r = e.currentTarget.getBoundingClientRect();
           const room = innerHeight - r.bottom;
@@ -43,7 +51,9 @@ export function Popup({
             Math.max(80, (below ? room : r.top) - 10) + "px",
           );
           Object.assign(panel.style, {
-            left: Math.max(6, Math.min(r.left, innerWidth - 348)) + "px",
+            left:
+              Math.max(6, Math.min(r.left, innerWidth - (width ?? 340) - 8)) +
+              "px",
             top: below ? r.bottom + "px" : "auto",
             bottom: below ? "auto" : innerHeight - r.top + "px",
           });
@@ -58,6 +68,7 @@ export function Popup({
         role="dialog"
         popover="auto"
         ref={ref}
+        style={width ? { width: "min(" + width + "px, 96vw)" } : undefined}
         className={s.popup}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -239,7 +250,7 @@ export function RecordOptions({
         placeholder={
           create
             ? "Find or create " +
-              (create.noun === "attribute" ? "an " : "a ") +
+              (create.noun === "access level" ? "an " : "a ") +
               create.noun +
               "…"
             : "Search…"

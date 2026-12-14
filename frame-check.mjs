@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -12,6 +13,7 @@ try {
   p.setDefaultTimeout(4000);
   await mkdir("/tmp/objectify-ux", { recursive: true });
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   const frame = (name) => p.locator('[data-section="' + name + '"]');
   const card = (id) => p.locator('.react-flow__node[data-id="' + id + '"]');
   const group = (id, name) =>
@@ -66,7 +68,7 @@ try {
   await p.waitForTimeout(650);
   const sharing = frame("Sharing");
   const base = await dimensions(sharing);
-  const panels = ["Actions", "Views", "Attributes", "Roles"];
+  const panels = ["Actions", "Views", "Access", "Roles"];
   for (const panel of panels) {
     const before = await dimensions(sharing);
     await click(5, panel);
@@ -146,7 +148,7 @@ try {
   await card("b").getByText("Unassigned", { exact: true }).waitFor();
   await release();
   await group("b", "").waitFor();
-  assert.equal((await dimensions(content))[1], 278);
+  assert.equal((await dimensions(content))[1], 330);
   await undo();
   await drag("b", 740, 0);
   await card("b").getByText("Move to People", { exact: true }).waitFor();

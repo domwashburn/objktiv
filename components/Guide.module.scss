@@ -1,0 +1,298 @@
+@use "tokens" as *;
+dialog.guide {
+  width: min(570px, 96vw);
+  max-height: 94dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  color: $ink;
+  box-shadow: 0 25px 90px #18163438;
+  &::backdrop {
+    background: #17143355;
+    backdrop-filter: blur(5px);
+  }
+  .top,
+  footer,
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .top {
+    padding: 14px 22px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .top span,
+  footer span {
+    margin-left: auto;
+    font-size: 12px;
+    color: $muted;
+    font-weight: 450;
+  }
+  .track {
+    background: $wash;
+    height: 3px;
+    div {
+      height: 100%;
+      background: $accent;
+    }
+  }
+  .body {
+    padding: 26px 30px 22px;
+  }
+  h1[tabindex="-1"]:focus {
+    outline: none !important;
+  }
+  h1 {
+    outline: none;
+    font-size: 27px;
+    letter-spacing: -1px;
+    margin: 0;
+  }
+  p {
+    line-height: 1.55;
+    color: $muted;
+    margin: 9px 0 18px;
+  }
+  label {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+    input {
+      width: 100%;
+      font-weight: 430;
+    }
+  }
+  [role="status"] {
+    color: #ae2645;
+    font-size: 13px;
+  }
+  .actions {
+    margin-top: 22px;
+    justify-content: space-between;
+    font-weight: 550;
+    color: $muted;
+  }
+  button.next {
+    background: $accent;
+    color: white;
+    padding: 12px 17px;
+    &:hover {
+      background: #5020db;
+    }
+  }
+  footer {
+    border-top: 1px solid $line;
+    padding: 15px 26px;
+    flex-wrap: wrap;
+    label {
+      display: flex;
+      align-items: center;
+      white-space: nowrap;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    input {
+      width: 15px;
+      height: 15px;
+      accent-color: $accent;
+    }
+  }
+  @media (max-width: 500px) {
+    .body {
+      padding: 18px 14px;
+    }
+
+    .actions {
+      font-size: 13px;
+    }
+    footer span {
+      margin: 0;
+    }
+    .top {
+      padding: 10px 14px;
+    }
+  }
+}
+dialog.guide {
+  .list {
+    margin-top: 16px;
+  }
+  textarea {
+    width: 100%;
+    resize: vertical;
+    line-height: 1.5;
+    font-weight: 430;
+  }
+  .definitions {
+    display: grid;
+    gap: 14px;
+    max-height: 40dvh;
+    overflow: auto;
+    padding: 4px 8px 4px 3px;
+  }
+  summary {
+    cursor: pointer;
+    color: $accent;
+    font-weight: 550;
+  }
+  .choices button svg:last-child:not(:first-child) {
+    margin-left: auto;
+  }
+  [role="status"] {
+    overflow-wrap: anywhere;
+  }
+}
+dialog.guide {
+  .choices {
+    display: grid;
+    gap: 8px;
+    h2 {
+      font-size: 13px;
+      margin: 14px 0 10px;
+      color: $muted;
+      font-weight: 550;
+    }
+    button {
+      width: 100%;
+      border: 1px solid $line;
+      padding: 11px 14px;
+      text-align: left;
+      font-weight: 600;
+      gap: 13px;
+      white-space: normal;
+    }
+    button:hover {
+      border-color: $accent;
+      background: $wash;
+    }
+    svg:first-child {
+      width: 36px;
+      height: 36px;
+      padding: 8px;
+      border-radius: 10px;
+      background: $wash;
+      color: $accent;
+    }
+    small {
+      display: block;
+      margin-top: 4px;
+      font-weight: 430;
+      line-height: 1.4;
+    }
+    > div:first-child button {
+      background: $wash;
+      color: $accent;
+      border-color: #c5b8ff;
+      padding-block: 16px;
+    }
+    > div:first-child button:hover {
+      border-color: $accent;
+    }
+    > div:first-child svg:first-child {
+      background: $accent;
+      color: white;
+    }
+    > div:nth-child(2) svg:first-child {
+      color: #00786a;
+      background: #def8f2;
+    }
+    > div:nth-child(3) svg:first-child {
+      color: #0876ae;
+      background: #e1f4ff;
+    }
+    > div:nth-child(4) svg:first-child {
+      color: #b12270;
+      background: #ffeaf6;
+    }
+  }
+  .stages {
+    display: flex;
+    padding: 0 26px;
+    gap: 4px;
+    span {
+      flex: 1;
+      border-top: 3px solid $line;
+      padding-top: 8px;
+      color: $muted;
+      font-size: 12px;
+    }
+    span[data-active="true"] {
+      border-color: $accent;
+    }
+    span[aria-current] {
+      color: $accent;
+      font-weight: 650;
+    }
+  }
+  .row,
+  .edge {
+    display: grid;
+    align-items: center;
+    gap: 6px;
+    grid-template-columns: 1fr auto;
+    button {
+      color: $muted;
+    }
+  }
+  .edge {
+    grid-template-columns: 1fr 1fr 1fr auto;
+    select,
+    input {
+      width: 100%;
+    }
+  }
+  .definitions {
+    margin: 14px 0;
+    gap: 9px;
+  }
+  .summary {
+    background: $wash;
+    color: $accent;
+    padding: 14px;
+    border-radius: 9px;
+    margin: 18px 0;
+    overflow-wrap: anywhere;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  @media (max-width: 500px) {
+    .edge {
+      grid-template-columns: 1fr 1fr;
+      border-bottom: 1px solid $line;
+      padding-bottom: 9px;
+    }
+    .edge button {
+      justify-self: end;
+    }
+  }
+}
+dialog.guide .groups {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  span,
+  button {
+    font-size: 12px;
+    background: $wash;
+    color: $accent;
+    padding: 6px 10px;
+    border-radius: 7px;
+    overflow-wrap: anywhere;
+  }
+  button {
+    border: 1px solid $line;
+    color: $muted;
+    background: white;
+  }
+  button[aria-pressed="true"] {
+    border-color: $accent;
+    background: $wash;
+    color: $accent;
+  }
+}

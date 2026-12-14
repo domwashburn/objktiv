@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -10,7 +11,9 @@ try {
   });
   p.setDefaultTimeout(4000);
   const tab = (name) =>
-    p.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    p
+      .getByRole("tab", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") })
+      .click();
   const button = (name) =>
     p.getByRole("button", { name, exact: typeof name === "string" });
   const shot = async (name) => {
@@ -24,6 +27,7 @@ try {
   await p.goto(
     (process.env.OBJECTIFY_URL ?? "http://localhost:5173") + "/table",
   );
+  await exploreSample(p);
   await tab("Relationships");
   await button("List").click();
   await button("Workspace contains Folder").click();
@@ -43,7 +47,7 @@ try {
   await setMode("File", "Roles");
   await input("Admins Read File").check();
   await input("Admins Delete File").check();
-  await setMode("File", "Attributes");
+  await setMode("File", "Access levels");
   assert.equal(await input("Admins Delete File").count(), 0);
   await p.locator('tr[data-row="3"] td[colspan] button').click();
   assert.equal(await input("Permissions for").inputValue(), "3");
@@ -67,11 +71,11 @@ try {
   assert.ok(await input("Creator Update File").isChecked());
   await p.keyboard.press("Space");
   assert.ok(!(await input("Creator Update File").isChecked()));
-  await pick("Attribute defaults");
+  await pick("Access level defaults");
   await input("Contributor Delete defaults").check();
   await pick("Folder");
   assert.ok(await input("Contributor Delete Folder").isChecked());
-  await pick("Attribute defaults");
+  await pick("Access level defaults");
   await input("Contributor Delete defaults").uncheck();
   await pick("Workspace");
   assert.equal(await input("Access by").inputValue(), "Attributes");
@@ -109,9 +113,9 @@ try {
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.getByTitle("Show sidebar").click();
   await button("Edit permissions").click();
-  await button("Add attribute").click();
-  await input("Attribute name", dialog).fill("Reviewer");
-  await dialog.getByRole("button", { name: "Add attribute" }).click();
+  await button("Add access level").click();
+  await input("Access level name", dialog).fill("Reviewer");
+  await dialog.getByRole("button", { name: "Add access level" }).click();
   await input("Reviewer Read File").check();
   await input("Reviewer Comment File").check();
   await tab("Actions");
@@ -122,7 +126,7 @@ try {
         .getByRole("button", { name: "Object", exact: true })
         .filter({ hasText: "File" }),
     })
-    .getByLabel("Attributes…", { exact: true })
+    .getByLabel("Access levels…", { exact: true })
     .click();
   await p
     .locator("[popover]:popover-open button")
@@ -130,7 +134,7 @@ try {
     .click();
   await shot("attribute-actions");
   await p.keyboard.press("Escape");
-  await tab("Attributes");
+  await tab("Access levels");
   assert.ok(await input("Reviewer action Share").isChecked());
   await tab("Views");
   const viewAs = (label) => select("View as", label, p);
@@ -144,15 +148,15 @@ try {
   await button("Matrix").click();
   await setMode("File", "Roles");
   assert.ok(await input("Admins Delete File").isChecked());
-  await setMode("File", "Attributes");
-  await tab("Attributes");
+  await setMode("File", "Access levels");
+  await tab("Access levels");
   await button("Edit Reviewer").click();
-  await button("Delete attribute").click();
+  await button("Delete access level").click();
   await p.getByRole("status").getByText("Undo").click();
   assert.ok(await input("Reviewer action Share").isChecked());
   await p.waitForTimeout(450);
   await p.reload();
-  await tab("Attributes");
+  await tab("Access levels");
   await pick("File");
   assert.ok(await input("Reviewer action Share").isChecked());
   assert.ok(!(await input("Creator Update File").isChecked()));
@@ -161,19 +165,19 @@ try {
   await button("Export CSV").click();
   const path = await (await dl).path();
   await button("File management").click();
-  await button("New blank model").click();
+  await button("New model").click();
   await button("Untitled model").click();
   await p.locator("input[type=file]").setInputFiles(path);
   await button("File management").waitFor();
-  await tab("Attributes");
+  await tab("Access levels");
   await pick("File");
   assert.ok(await input("Reviewer action Share").isChecked());
   assert.ok(!(await input("Creator Update File").isChecked()));
   assert.ok(!(await input("Viewer view Detail").isChecked()));
   await p.getByText("Diagram", { exact: true }).first().click();
   const card = p.locator('.react-flow__node[data-id="3"]');
-  await card.click();
-  await button("Edit attribute permissions").click();
+  await card.getByTitle("Object details").click();
+  await button("Edit access level permissions").click();
   await input("Permissions for").waitFor();
   assert.equal(await input("Permissions for").inputValue(), "3");
   await p.getByText("Diagram", { exact: true }).first().click();
@@ -183,12 +187,12 @@ try {
   await input("Permissions for").waitFor();
   assert.equal(await input("Permissions for").inputValue(), "2");
   await button("File management").click();
-  await button("New blank model").click();
+  await button("New model").click();
   await button("Add object").first().click();
   assert.equal(await input("Access by").inputValue(), "Attributes");
   await input("Name", dialog).fill("Document");
   await dialog.getByRole("button", { name: "Create object" }).click();
-  await button("Edit attribute permissions").click();
+  await button("Edit access level permissions").click();
   await button("Preview access").click();
   await input("Has Owner").check();
   await allowed("Read", true);
@@ -204,7 +208,7 @@ try {
   assert.ok(await input("Members Read Document").isChecked());
   assert.deepEqual(errors, []);
   console.log(
-    "Relationship list, attribute permissions, role isolation, preview, undo, CSV and inspector checks passed",
+    "Relationship list, access level permissions, role isolation, preview, undo, CSV and inspector checks passed",
   );
 } finally {
   await b.close();

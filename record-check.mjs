@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -43,6 +44,7 @@ try {
   const tab = (name) =>
     p.getByRole("tab", { name: new RegExp("^" + name) }).click();
   await p.goto(url);
+  await exploreSample(p);
   await p.locator(".react-flow__node").first().waitFor();
   await add();
   await shot("new-object");
@@ -169,7 +171,12 @@ try {
   await field("Name").fill("Proposed name");
   await button("Edit relationship with Workspace").click();
   await button("Workspace").click();
-  await button("Unlink Proposed name").click();
+  await button("Options for Proposed name").click();
+  await button("Remove relationship").click();
+  await p
+    .getByRole("dialog", { name: "Remove relationship?" })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
   assert.deepEqual(await trail(), ["Proposed name", "Workspace"]);
   assert.equal(await arrows.count(), 0);
   await button("Back to Proposed name").click();

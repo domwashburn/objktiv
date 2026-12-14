@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "@playwright/test";
@@ -37,6 +38,7 @@ try {
   };
   await mkdir("/tmp/objectify-ux", { recursive: true });
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   await p.locator(".react-flow__node").first().waitFor();
   await p.getByTitle("Filter by Content").click();
   await p.locator("aside").getByText("Version", { exact: true }).click();

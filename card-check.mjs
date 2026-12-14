@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const browser = await chromium.launch({
@@ -12,6 +13,7 @@ try {
   });
   p.setDefaultTimeout(4000);
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   const dialog = p.locator("dialog[open]");
   const card = (id) => p.locator('.react-flow__node[data-id="' + id + '"]');
   const file = card(3);
@@ -64,12 +66,12 @@ try {
   };
   await file.waitFor();
   await shot("canvas-groups");
-  assert.equal(await height(), 190);
+  assert.equal(await height(), 242);
   await click("Actions");
   assert.deepEqual(await names("Actions"), original);
   await click("Views");
   await shot("open-groups");
-  assert.ok((await height()) > 190);
+  assert.ok((await height()) > 242);
   await checkLayout();
   const alignment = await file
     .locator('[data-group="actions"]')
@@ -122,7 +124,7 @@ try {
   await row("Reorder Preview").press("ArrowDown");
   assert.deepEqual(await names("Views"), ["Grid", "Preview", "List", "Detail"]);
   await undo();
-  await click("Upload");
+  await row("Upload").dblclick();
   await fill("Action name", "Send", file);
   await p.keyboard.press("Enter");
   await row("Send").press("F2");
@@ -131,7 +133,7 @@ try {
   await row("Send").waitFor();
   await undo();
   await click("Options for Upload");
-  await row("Remove", dialog).waitFor();
+  await click("Remove action", picker);
   await click("Cancel", dialog);
   await row("Preview").dblclick();
   await fill("View name", "Quick look", file);
@@ -156,7 +158,7 @@ try {
   await undo();
   await click("Actions");
   await click("Views");
-  assert.equal(await height(), 190);
+  assert.equal(await height(), 242);
   assert.ok(await p.getByTitle("Undo", { exact: true }).isDisabled());
   await click("Add action");
   await fill("New action", "Archive", file);
@@ -174,7 +176,7 @@ try {
     dialog.getByRole("checkbox", { name, exact: true });
   const save = () => click("Save permissions", dialog);
   assert.equal(await row("Fields").count(), 0);
-  await click("Add attribute");
+  await click("Add access level");
   await checkbox("Include Reviewer").check();
   assert.ok(await checkbox("Reviewer Comment").isChecked());
   await checkbox("Reviewer action Share").check();
@@ -192,19 +194,19 @@ try {
   assert.ok(expanded.y + expanded.height < 920);
   assert.ok(version.y > expanded.y + expanded.height);
   assert.ok(frame.y + frame.height > version.y + version.height);
-  await click("Attributes", card(2));
+  await click("Access", card(2));
   await row("Reorder Owner").press("ArrowDown");
-  assert.ok((await names("Attributes"))[0].startsWith("Creator"));
-  assert.ok((await names("Attributes", card(2)))[0].startsWith("Owner"));
+  assert.ok((await names("Access"))[0].startsWith("Creator"));
+  assert.ok((await names("Access", card(2)))[0].startsWith("Owner"));
   await undo();
-  await click("Reviewer");
-  await fill("Search attributes", "owner", picker);
+  await row("Reviewer").dblclick();
+  await fill("Search access levels", "owner", picker);
   assert.equal(await row("Owner", picker).getAttribute("aria-pressed"), "true");
   assert.equal(await picker.getByRole("button").count(), 1);
   await p.keyboard.press("Enter");
   await p.keyboard.press("Escape");
   await row("Owner", card(2)).waitFor();
-  await click("Edit attribute permissions");
+  await click("Edit access level permissions");
   assert.ok(
     !(await p.getByLabel("Owner Read File", { exact: true }).isChecked()),
   );
@@ -214,14 +216,14 @@ try {
   await p.getByText("Diagram", { exact: true }).first().click();
   await file.waitFor();
   await undo();
-  await click("Reviewer");
-  await fill("Search attributes", "Copy editor", picker);
-  await click("Create attribute “Copy editor”", picker);
+  await row("Reviewer").dblclick();
+  await fill("Search access levels", "Copy editor", picker);
+  await click("Create access level “Copy editor”", picker);
   await row("Copy editor").waitFor();
   assert.equal(await row("Copy editor", card(2)).count(), 0);
   await undo();
   assert.equal(await row("Reviewer", card(2)).count(), 0);
-  await click("Add attribute", card(2));
+  await click("Add access level", card(2));
   await checkbox("Include Reviewer").check();
   await save();
   await row("Reviewer", card(2)).waitFor();
@@ -264,20 +266,20 @@ try {
     ...defaults,
     "Archive",
   ]);
-  await click("Attributes");
-  assert.ok((await names("Attributes"))[0].startsWith("Creator"));
+  await click("Access");
+  assert.ok((await names("Access"))[0].startsWith("Creator"));
   await click("Add role", card(4));
   await fill("Role name", "Auditor");
   await click("Add role", dialog);
   await save();
   await row("Auditor", card(4)).waitFor();
-  await click("Auditor", card(4));
+  await row("Auditor", card(4)).dblclick();
   await shot("card-picker");
   await fill("Search roles", "Members", picker);
   await click("Members", picker);
   await p.keyboard.press("Escape");
   await row("Members", card(4)).waitFor();
-  await click("Auditor", card(4));
+  await row("Auditor", card(4)).dblclick();
   await fill("Search roles", "Audit team", picker);
   await p.keyboard.press("Enter");
   await row("Audit team", card(4)).waitFor();

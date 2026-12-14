@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -14,12 +15,15 @@ try {
   const title = async (label) =>
     p.getByTitle(label, { exact: true }).first().click();
   const tab = async (name) =>
-    p.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    p
+      .getByRole("tab", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") })
+      .click();
   const shot = async (name) => {
     await p.waitForTimeout(500);
     await p.screenshot({ path: "/tmp/objectify-ux/" + name + ".png" });
   };
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   await p.locator(".react-flow__node").first().waitFor();
   await shot("canvas");
   await p.keyboard.press("?");
@@ -125,13 +129,13 @@ try {
   await title("Show sidebar");
   await title("Hide sidebar");
   await shot("phone-table");
-  const access = await p.getByRole("tab", { name: /Access/ }).boundingBox();
+  const access = await p.getByRole("tab", { name: /^Access \d/ }).boundingBox();
   assert.ok(access && access.x + access.width <= 390);
   await click("Diagram");
   await shot("phone-canvas");
   await p.setViewportSize({ width: 1280, height: 800 });
   await click("File management");
-  await click("New blank model");
+  await click("New model");
   await shot("blank");
   await click("Create object");
   await p.getByLabel("Name", { exact: true }).fill("Issue");

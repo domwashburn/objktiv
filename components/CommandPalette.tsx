@@ -1,11 +1,16 @@
+import { flatten } from "../structure";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Bot,
   CornerDownLeft,
   Focus,
+  FolderOpen,
+  GraduationCap,
   Keyboard,
   Layers,
   Maximize2,
+  MonitorDown,
   PanelLeft,
   Plus,
   Search,
@@ -16,6 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { guideUpdated } from "./Guide";
 import type { Context } from "../main";
 import { icons, type Model } from "../model";
 import { sheets, sheetIcons } from "../workspace";
@@ -87,16 +93,27 @@ function entries(
           "Edit object permissions",
           ShieldCheck,
           () => c.showPermissions(c.selected),
-          "access attributes roles",
+          "access access levels roles",
         );
     }
     command("Add object", Plus, () => c.add(), "new create");
-    command("Add section", Layers, () => c.section(), "new create group");
+    command(
+      "Add section",
+      Layers,
+      () => {
+        if (c.isAgents) navigate("/");
+        c.section();
+      },
+      "new create group",
+    );
     if (m.objects.length > 1)
       command(
         "Add relationship",
         Waypoints,
-        () => c.askLink(true),
+        () => {
+          if (c.isAgents) navigate("/");
+          c.askLink(true);
+        },
         "new create link connect objects",
       );
     command(
@@ -106,9 +123,18 @@ function entries(
       "trace upstream downstream relationships",
       pathShortcut,
     );
-    if (c.isTable)
+    command("Add agent", Bot, () => c.createAgent(), "new create definition");
+    if (!c.isAgents || c.agentId)
+      command(
+        "Open agents",
+        Bot,
+        () => navigate("/agents"),
+        "all agents access permissions",
+      );
+    if (c.isTable || c.isAgents)
       command("Open diagram", Workflow, () => navigate("/"), "canvas map");
-    else command("Open table", Table2, () => navigate("/table"), "grid");
+    if (!c.isTable)
+      command("Open table", Table2, () => navigate("/table"), "grid");
     command(
       c.side ? "Hide sidebar" : "Show sidebar",
       PanelLeft,
@@ -122,10 +148,31 @@ function entries(
       "help hotkeys",
       "?",
     );
+    command(
+      "Projects",
+      FolderOpen,
+      c.openLibrary,
+      "library open recent saved models",
+    );
+    command("New model", Workflow, c.newModel, "brain dump template new map");
+    if (import.meta.env.PROD)
+      command(
+        c.accessLabel,
+        MonitorDown,
+        () => c.showAccess(true),
+        "desktop app install offline update",
+      );
+    command(
+      "Getting started",
+      GraduationCap,
+      () => c.showGuide("replay"),
+      "onboarding tutorial guide help tour updates new map",
+      guideUpdated() ? "Updated" : "",
+    );
     for (const sheet of sheets)
       results.push({
         group: "Tables",
-        label: sheet,
+        label: sheet === "Attributes" ? "Access levels" : sheet,
         icon: sheetIcons[sheet],
         keywords:
           "open go to " + (sheet === "Access" ? "permissions matrix" : ""),
@@ -153,11 +200,27 @@ function entries(
         o.views,
         o.notes ?? "",
         o.access,
+        ...flatten(o.fields ?? []).map((field) => field.name),
+        ...(o.localObjects ?? []).flatMap((x) => [x.name, x.definition ?? ""]),
         ...fields(o.id),
       ].filter(Boolean),
       run: () => jump(o.id),
     });
-  if (!draft && !pickPath)
+  if (!draft && !pickPath) {
+    for (const agent of m.tables!.agents)
+      results.push({
+        group: "Agents",
+        label: agent.name,
+        icon: Bot,
+        detail: agent.stage,
+        fields: [
+          agent.purpose,
+          agent.instructions,
+          agent.guardrails,
+          ...agent.triggers.map((t) => t.detail),
+        ],
+        run: () => c.showAgent(agent.id),
+      });
     for (const section of m.sections)
       results.push({
         group: "Sections",
@@ -174,6 +237,7 @@ function entries(
           navigate("/");
         },
       });
+  }
   for (const link of m.links)
     results.push({
       group: "Relationships",
@@ -183,7 +247,11 @@ function entries(
         link.label || "→",
         names.get(link.target),
       ].join(" "),
-      fields: fields(link.id),
+      fields: [
+        ...fields(link.id),
+        link.localName ?? "",
+        link.relationshipNotes ?? "",
+      ],
       run: () => jump(link.id),
     });
   return results;
@@ -387,7 +455,9 @@ export function CommandPalette({
                 )}
               </span>
               <small>
-                {filtered && item.group !== "Objects"
+                {filtered &&
+                item.group !== "Objects" &&
+                item.detail !== "Updated"
                   ? item.group
                   : item.detail}
               </small>

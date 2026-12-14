@@ -1,4 +1,4 @@
-import { uid, type Model, type Obj } from "./model";
+import { starterFields, uid, type Field, type Model, type Obj } from "./model";
 import { operations } from "./access";
 import { place, sectionAt } from "./sections";
 
@@ -11,6 +11,14 @@ export type Drop = {
 export type RecordRequest =
   | { kind: "edit"; id: string; order: string[] }
   | { kind: "create"; section: string; drop?: Drop; copy?: Obj };
+
+function copyFields(rows: Field[]): Field[] {
+  return rows.map((row) => ({
+    ...row,
+    id: uid(),
+    children: row.children && copyFields(row.children),
+  }));
+}
 
 export function draftObject(
   m: Model,
@@ -36,6 +44,8 @@ export function draftObject(
     x,
     y,
     ...copy,
+    fields: copy ? copy.fields && copyFields(copy.fields) : starterFields(),
+    localObjects: copy?.localObjects?.slice(),
     id: uid(),
   };
 }

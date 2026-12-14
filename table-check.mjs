@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
@@ -12,8 +13,11 @@ try {
   await p.goto(
     (process.env.OBJECTIFY_URL ?? "http://localhost:5173") + "/table",
   );
+  await exploreSample(p);
   const tab = (name) =>
-    p.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    p
+      .getByRole("tab", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") })
+      .click();
   const field = (name) =>
     p.locator("tbody").getByLabel(name, { exact: true }).first();
   const fill = async (name, value) => {
@@ -55,6 +59,8 @@ try {
     "Line",
     "Direction",
     "Color",
+    "Local name",
+    "Relationship notes",
   ]);
   await field("Direction").selectOption("Both");
   await tab("Sections");
@@ -91,7 +97,7 @@ try {
   await p.getByText("Export CSV").click();
   const path = await (await dl).path();
   await p.getByText("File management", { exact: true }).click();
-  await p.getByText("New blank model").click();
+  await p.getByText("New model").click();
   await p.getByText("Untitled model", { exact: true }).click();
   await p.locator("input[type=file]").setInputFiles(path);
   await p.getByText("File management", { exact: true }).waitFor();

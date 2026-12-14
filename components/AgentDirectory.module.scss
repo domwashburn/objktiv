@@ -1,0 +1,448 @@
+@use "tokens" as *;
+
+.start.start,
+.directory.directory {
+  margin: 0 auto;
+  max-width: 1120px;
+}
+
+.start.start {
+  max-width: 820px;
+  padding-top: min(12vh, 108px);
+  text-align: center;
+  .bot {
+    display: grid;
+    place-items: center;
+    color: $accent;
+    background: #eae5ff;
+    width: 56px;
+    height: 56px;
+    border-radius: $lg;
+    margin: 0 auto $lg;
+    svg {
+      width: 32px;
+      height: 32px;
+    }
+  }
+  p {
+    max-width: 450px;
+    margin: $sm auto;
+    font-size: 14px;
+  }
+  .starters {
+    margin: 32px auto $xl;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $lg;
+    button {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: start;
+      gap: $lg;
+      border-radius: $md;
+      border: 1px solid $line;
+      background: white;
+      text-align: left;
+      padding: $xl;
+      white-space: normal;
+      color: $muted;
+      line-height: 1.55;
+      > svg:first-child {
+        color: $accent;
+        width: 22px;
+        height: 22px;
+      }
+      > svg:last-child {
+        grid-area: 1 / 2;
+      }
+      span {
+        grid-column: 1 / -1;
+      }
+      strong {
+        display: block;
+        margin-bottom: $xs;
+        color: $ink;
+        font-size: 15px;
+        font-weight: 620;
+      }
+      &:hover {
+        border-color: #b3a0ff;
+        box-shadow: $shadow;
+        svg {
+          color: $accent;
+        }
+      }
+    }
+  }
+  @container (width < 700px) {
+    padding-top: 5vh;
+    .starters {
+      margin-top: $xl;
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 440px;
+      gap: $md;
+      button {
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        padding: $lg;
+        gap: $md;
+        span,
+        > svg:last-child {
+          grid-area: auto;
+        }
+      }
+    }
+  }
+}
+
+.directory.directory {
+  --inset: #{$xl};
+  --columns: minmax(0, 2fr) minmax(0, 1fr) minmax(144px, 1fr) 92px;
+  --end: 60px;
+
+  .title,
+  .heading,
+  .toolbar,
+  .filters,
+  .stages,
+  .search,
+  .identity,
+  .triggers,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: $md;
+  }
+  .title,
+  .toolbar {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-bottom: $lg;
+  }
+  .title {
+    margin-bottom: 24px;
+  }
+  .search {
+    width: min(328px, 100%);
+    position: relative;
+    color: $muted;
+    > svg {
+      position: absolute;
+      left: $md;
+    }
+    input {
+      width: 100%;
+      padding: 10px 36px;
+      color: $ink;
+    }
+    button,
+    kbd {
+      position: absolute;
+      right: $xs;
+    }
+    kbd {
+      right: 10px;
+      display: grid;
+      place-items: center;
+      border: 1px solid $line;
+      width: 20px;
+      height: 20px;
+      border-radius: $xs;
+      font: inherit;
+    }
+  }
+  .stages {
+    gap: $xs;
+    button {
+      font-weight: 540;
+      padding: $sm $md;
+      min-height: 36px;
+      color: $muted;
+      gap: 6px;
+      &:hover {
+        background: #ebeaf1;
+      }
+      &[aria-pressed="true"] {
+        background: #e8e3ff;
+        color: #5320db;
+      }
+      span {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+  .filters {
+    gap: $sm;
+    label {
+      display: flex;
+      align-items: center;
+      position: relative;
+      color: $muted;
+      min-width: 0;
+      &[data-active="true"] {
+        color: $accent;
+        select {
+          background: $wash;
+          border-color: #d6cbff;
+        }
+      }
+      svg {
+        position: absolute;
+        pointer-events: none;
+        left: 10px;
+        width: 15px;
+        &:last-child {
+          right: $sm;
+          left: auto;
+          width: 14px;
+        }
+      }
+    }
+    select {
+      width: 100%;
+      field-sizing: content;
+      appearance: none;
+      font-weight: 510;
+      padding: $sm 28px $sm 32px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+  }
+  .list {
+    border: 1px solid $line;
+    background: white;
+    border-radius: $md;
+    overflow: clip;
+    box-shadow: 0 1px 3px #1b1a3409;
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+  }
+  .labels,
+  .record {
+    display: grid;
+    grid-template-columns: var(--columns);
+    gap: $lg;
+    align-items: center;
+  }
+  .labels {
+    color: $muted;
+    background: #fafafd;
+    border-bottom: 1px solid $line;
+    font-size: 12px;
+    font-weight: 560;
+    padding: $md var(--end) $md var(--inset);
+  }
+  .row {
+    gap: 0;
+    padding-right: calc(var(--end) - 40px);
+    & + .row {
+      border-top: 1px solid $line;
+    }
+    &:hover,
+    &:focus-within {
+      background: #faf9ff;
+    }
+    > button {
+      width: 40px;
+      justify-content: center;
+    }
+  }
+  .record {
+    flex: 1;
+    min-width: 0;
+    padding: $xl 0 $xl var(--inset);
+    border-radius: 0;
+    white-space: normal;
+    &:hover {
+      background: transparent;
+    }
+    &:hover strong {
+      color: $accent;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    > span {
+      min-width: 0;
+    }
+  }
+  .summary {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+    color: $muted;
+    strong {
+      font-size: 14px;
+      font-weight: 610;
+      color: $ink;
+    }
+    span,
+    small {
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
+    }
+  }
+  .scope {
+    display: grid;
+    gap: 2px;
+    small[data-issue="true"] {
+      color: #915200;
+    }
+  }
+  .triggers {
+    gap: 6px;
+    svg {
+      width: 15px;
+      color: $muted;
+    }
+    svg + small {
+      flex: none;
+      white-space: nowrap;
+      padding: 1px 5px;
+      background: #eff0f5;
+      border-radius: 5px;
+      font-weight: 550;
+    }
+  }
+  .noResults {
+    padding: 56px $lg;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    > svg {
+      color: $muted;
+      width: 24px;
+      height: 24px;
+      margin-bottom: $md;
+    }
+    button {
+      color: $accent;
+      font-weight: 550;
+      margin-top: $md;
+    }
+  }
+  @container (width < 800px) {
+    --inset: #{$lg};
+    --end: 48px;
+    .toolbar {
+      gap: $sm;
+    }
+  }
+  @container (width < 680px) {
+    .title {
+      margin-bottom: $md;
+    }
+    .heading h1 {
+      font-size: 21px;
+    }
+    .search {
+      width: 100%;
+    }
+    .search kbd {
+      display: none;
+    }
+    .search input:placeholder-shown {
+      padding-right: $sm;
+    }
+    .toolbar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .stages {
+      justify-content: space-between;
+      gap: 0;
+      button {
+        font-size: 12px;
+        padding: $sm;
+        gap: $xs;
+      }
+    }
+    .filters label {
+      flex: 1;
+    }
+    .labels {
+      display: none;
+    }
+    .row {
+      align-items: flex-start;
+      padding-right: $xs;
+    }
+    .row > button {
+      margin-top: $sm;
+    }
+    .record {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: $sm;
+      padding-block: $lg;
+      align-items: start;
+      > span:last-child {
+        grid-area: 1 / 2;
+      }
+    }
+    .identity {
+      grid-area: 1 / 1;
+      align-items: flex-start;
+      gap: $sm;
+      > span:first-child {
+        width: 32px;
+        height: 32px;
+        border-radius: $sm;
+      }
+    }
+    .summary span {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .scope,
+    .triggers {
+      grid-column: 1 / -1;
+      color: $muted;
+      font-size: 12px;
+      margin-left: 40px;
+    }
+    .scope {
+      display: flex;
+      flex-wrap: wrap;
+      gap: $xs 6px;
+      span {
+        font-weight: 560;
+      }
+      small::before {
+        content: "· ";
+      }
+    }
+  }
+  @container (width < 380px) {
+    --inset: #{$md};
+    .stages button {
+      padding-inline: $xs;
+    }
+    .filters select {
+      font-size: 12px;
+      padding-inline: 26px 22px;
+    }
+    .filters label svg {
+      left: 6px;
+    }
+    .record {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .identity {
+      grid-column: 1 / -1;
+    }
+    .record > span:last-child {
+      grid-area: 3 / 2;
+    }
+    .triggers {
+      grid-area: 3 / 1;
+      align-self: center;
+    }
+  }
+}
