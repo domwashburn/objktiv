@@ -1,0 +1,214 @@
+@use "tokens" as *;
+.block.block.block {
+  --c: #088fd1;
+  border: 1px solid $line;
+  border-radius: 9px;
+  background: white;
+  [data-group] {
+    background: white !important;
+  }
+  [data-group]:first-child {
+    border: 0;
+  }
+  [data-group] > div:first-child {
+    height: 34px;
+  }
+}
+.rows.rows {
+  &:empty {
+    display: none;
+  }
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 224px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  li {
+    display: flex;
+    align-items: center;
+    min-height: var(--card-row-height);
+    padding: 0 6px 0 14px;
+    gap: 2px;
+  }
+  li + li {
+    border-top: 1px solid $line;
+  }
+  li > svg {
+    margin: 0 2px;
+    color: var(--c);
+  }
+  svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  button {
+    padding: 4px;
+    height: auto;
+    min-height: 24px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: inherit;
+  }
+  button:hover {
+    color: $accent;
+    background: $wash;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    justify-content: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  input {
+    min-width: 0;
+    flex: 1;
+    height: 26px;
+    font-size: 12px;
+    padding: 3px 6px;
+  }
+  small {
+    font-size: 11px;
+    color: $muted;
+    max-width: 32%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button.linkCard {
+    font-size: 11px;
+    color: $accent;
+  }
+  .name + small {
+    flex-shrink: 0;
+  }
+  li div:has(> input) small {
+    display: block;
+    position: static;
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+}
+[data-entry]:is(:hover, :focus-within) {
+  background: $wash;
+}
+[data-entry]:focus-within {
+  box-shadow: inset 2px 0 $accent;
+  outline: none;
+}
+[data-entry] button.more {
+  padding: 4px 7px;
+  flex: none;
+  color: $muted;
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-entry]:not(:hover, :focus-within) .more {
+    opacity: 0;
+  }
+}
+.menu.menu button {
+  display: flex;
+  width: 100%;
+  padding: 7px 10px;
+  height: auto;
+  font-size: 13px;
+  text-align: left;
+  justify-content: flex-start;
+  &:hover {
+    background: $wash;
+    color: $accent;
+  }
+}
+.menu.menu button.remove {
+  color: #b42646;
+  border-top: 1px solid $line;
+}
+.modal.modal.modal {
+  p {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    margin-bottom: 18px;
+  }
+  .destructive {
+    background: #bd2546;
+    color: white;
+  }
+  .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    footer {
+      flex-wrap: wrap;
+    }
+  }
+  .choices {
+    display: grid;
+    gap: 4px;
+    max-height: 180px;
+    overflow: auto;
+  }
+  .choices:empty {
+    display: none;
+  }
+  .choices button,
+  .choices label {
+    display: flex;
+    text-align: left;
+    align-items: center;
+    padding: 6px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    height: auto;
+    min-height: 32px;
+  }
+  .choices button {
+    border-radius: 6px;
+    &:enabled:is(:hover, :focus-visible) {
+      background: $wash;
+      color: $accent;
+    }
+    svg {
+      flex: none;
+      color: $accent;
+    }
+    span {
+      flex: 1;
+      min-width: 0;
+    }
+    small {
+      display: block;
+      font-size: 11.5px;
+      font-weight: normal;
+      line-height: 1.4;
+    }
+    > small {
+      max-width: 40%;
+      text-align: right;
+    }
+  }
+  .choices input {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    accent-color: $accent;
+  }
+  small {
+    color: $muted;
+  }
+  textarea {
+    width: 100%;
+    resize: vertical;
+  }
+}

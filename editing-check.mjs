@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
@@ -9,6 +10,7 @@ try {
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
 
   await p.locator('[data-section="Content"]').waitFor();
   await p.waitForTimeout(500);
@@ -89,7 +91,7 @@ try {
   await p.mouse.move(r.x + 32, r.y + 25);
   await p.mouse.down();
   await p.mouse.move(r.x + 30, r.y + 26);
-  await p.mouse.move(l.x + 35, l.y + 25 + (260 * l.width) / 284, { steps: 18 });
+  await p.mouse.move(l.x + 35, l.y + 25 + (312 * l.width) / 284, { steps: 18 });
   await p.waitForTimeout(120);
   const vertical = await edge.boundingBox();
   assert.deepEqual(await portFaces(), ["bottom", "top"]);
@@ -112,7 +114,7 @@ try {
     const len = path.getTotalLength();
     for (let i = 0; i < len; i++) {
       const { x, y } = path.getPointAtLength(i);
-      if (x >= 370 && x <= 654 && y >= 0 && y <= 190) return true;
+      if (x >= 370 && x <= 654 && y >= 0 && y <= 242) return true;
     }
     return false;
   });

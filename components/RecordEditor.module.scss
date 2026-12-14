@@ -458,6 +458,38 @@
     color: #945111;
     margin-top: -10px;
   }
+  .suggestions {
+    max-height: 142px;
+    overflow: auto;
+    margin-top: -10px;
+    button {
+      width: 100%;
+      color: $accent;
+      gap: 8px;
+      padding: 7px 10px;
+      text-align: left;
+      font-size: 12px;
+      background: #faf9ff;
+      &:hover,
+      &:focus-visible {
+        background: $wash;
+      }
+      span {
+        flex: 1;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: $ink;
+        font-size: 13px;
+      }
+      small {
+        display: block;
+        color: $muted;
+        font-weight: 450;
+        line-height: 1.45;
+      }
+    }
+  }
   .pair,
   .endpoints {
     display: grid;
@@ -468,6 +500,7 @@
     flex: 1;
   }
   .related {
+    padding: 8px;
     gap: 6px;
   }
   .legend {
@@ -602,6 +635,16 @@
     .options {
       max-height: 160px;
       overflow: auto;
+      .shared {
+        border-bottom: 1px solid $line;
+        span {
+          flex: 1;
+          min-width: 0;
+          small {
+            display: block;
+          }
+        }
+      }
       button {
         width: 100%;
         padding: 5px;

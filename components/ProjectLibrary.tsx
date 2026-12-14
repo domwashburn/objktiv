@@ -1,0 +1,511 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Copy,
+  Download,
+  Ellipsis,
+  File,
+  Monitor,
+  MonitorDown,
+  PenLine,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import type { Context } from "../main";
+import { download, readCSV } from "../model";
+import {
+  deleteProject,
+  editProject,
+  exportModel,
+  listProjects,
+  openProject,
+  ProjectConflict,
+  resumeProject,
+  UpgradeBlocked,
+  type ProjectInfo,
+} from "../projects";
+import { Dialog, NameDialog } from "./Workspace";
+import { OfflineStatus } from "./AppAccess";
+import s from "./ProjectLibrary.module.scss";
+
+function Preview({
+  info: { nodes, edges, frames = [] },
+}: {
+  info: ProjectInfo;
+}) {
+  if (!nodes.length && !frames.length)
+    return (
+      <span className={s.blank}>
+        <File /> Empty map
+      </span>
+    );
+  const boxes = [
+    ...frames,
+    ...nodes.map((n) => ({ ...n, width: 284, height: 168 })),
+  ];
+  const left = Math.min(...boxes.map((b) => b.x)),
+    top = Math.min(...boxes.map((b) => b.y));
+  const width = Math.max(...boxes.map((b) => b.x + b.width)) - left;
+  const height = Math.max(...boxes.map((b) => b.y + b.height)) - top;
+  const compact = height > 950 || width > 1800;
+  return (
+    <svg
+      className={s.map}
+      aria-hidden="true"
+      viewBox={[left - 15, top - 15, width + 30, height + 30].join(" ")}
+    >
+      {frames.map(({ x, y, width, height, color }, i) => (
+        <rect
+          key={i}
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          rx="24"
+          fill={color}
+          fillOpacity=".08"
+          stroke={color}
+          strokeOpacity=".3"
+          strokeWidth="5"
+        />
+      ))}
+      {edges.map(([from, to], i) => {
+        const a = nodes[from],
+          b = nodes[to];
+        const mid = (a.x + b.x) / 2 + 142;
+        return (
+          <path
+            key={i}
+            d={`M${a.x + 142},${a.y + 84} C${mid},${a.y + 84} ${mid},${b.y + 84} ${b.x + 142},${b.y + 84}`}
+            stroke={a.color}
+            strokeOpacity=".75"
+            strokeWidth={compact ? 11 : 6}
+            fill="none"
+          />
+        );
+      })}
+      {nodes.map(({ x, y, color, name }, i) => (
+        <g key={i} transform={`translate(${x} ${y})`}>
+          <rect
+            width="284"
+            height="168"
+            rx="19"
+            fill="white"
+            stroke={compact ? color : "#c9cbd9"}
+            strokeWidth={compact ? 7 : 4}
+          />
+          <rect
+            width="284"
+            height="62"
+            rx="17"
+            fill={color}
+            opacity={compact ? 0.24 : 0.11}
+          />
+          <rect x="18" y="17" width="28" height="28" rx="7" fill={color} />
+          <text x="59" y="40" fill="#29293b" fontSize="26" fontWeight="650">
+            {name.length > 12 ? name.slice(0, 11) + "…" : name}
+          </text>
+          <path
+            d="M24 90H251 M24 115H212 M24 140H142"
+            stroke="#dfe0eb"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function modified(date: number) {
+  const minutes = Math.floor((Date.now() - date) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return minutes + " min ago";
+  if (minutes < 1440) return Math.floor(minutes / 60) + " hr ago";
+  return new Date(date).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+type Action = { kind: "Rename" | "Duplicate" | "Delete"; info: ProjectInfo };
+
+export function ProjectLibrary({ c }: { c: Context }) {
+  const panel = useRef<HTMLDialogElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const [projects, setProjects] = useState<ProjectInfo[]>();
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("recent");
+  const [menu, setMenu] = useState<string>();
+  const [action, setAction] = useState<Action>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const active = c.autosave.ref.current;
+  const canClose = active.revision > 0;
+  const close = () => {
+    if (canClose && !busy) c.closeLibrary();
+  };
+  async function refresh() {
+    try {
+      setProjects(await listProjects());
+    } catch {
+      setError(
+        "Couldn't read projects. Check this site's browser storage and try again.",
+      );
+    }
+  }
+  useEffect(() => {
+    const dialog = panel.current!;
+    dialog.showModal();
+    if (matchMedia("(pointer: fine)").matches)
+      dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      dialog.close();
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (err) {
+      setError(
+        err instanceof ProjectConflict
+          ? "This project changed in another tab. Review the updated library and try again."
+          : "Couldn't finish that change. Check your browser storage and try again.",
+      );
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  function open(info: ProjectInfo) {
+    run(async () => {
+      const selected = await openProject(info.id);
+      if (selected.id === active.id && selected.revision === active.revision)
+        close();
+      else c.openProject(selected);
+    });
+  }
+  function change({ kind, info }: Action, name: string) {
+    run(async () => {
+      if (
+        kind === "Rename" &&
+        info.id === active.id &&
+        info.revision === active.revision
+      ) {
+        c.update({ ...c.m, title: name });
+        close();
+        return;
+      }
+      await editProject(info, name, kind === "Duplicate");
+      if (kind === "Rename" && info.id === active.id) {
+        c.openProject(await openProject(info.id));
+        return;
+      }
+      setQuery("");
+      await refresh();
+    });
+  }
+  function remove(info: ProjectInfo) {
+    setAction(undefined);
+    run(async () => {
+      await deleteProject(info);
+      if (info.id === active.id) c.openProject(await resumeProject());
+      else await refresh();
+    });
+  }
+  const visible = projects?.filter((p) =>
+    p.title.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  if (sort === "name") visible?.sort((a, b) => a.title.localeCompare(b.title));
+  return (
+    <>
+      <dialog
+        ref={panel}
+        className={s.library}
+        aria-labelledby="library-heading"
+        onClick={(e) => {
+          if (e.target === panel.current) close();
+          setMenu(undefined);
+        }}
+        onCancel={(e) => {
+          e.preventDefault();
+          if (menu) setMenu(undefined);
+          else close();
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <div className={s.body}>
+          <header>
+            <h1 id="library-heading">Projects</h1>
+            <div className={s.actions}>
+              <button disabled={busy} onClick={() => file.current?.click()}>
+                <Upload />
+                Import CSV
+              </button>
+              <input
+                hidden
+                ref={file}
+                type="file"
+                accept=".csv"
+                onChange={async (e) => {
+                  const csv = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!csv) return;
+                  try {
+                    c.createProject(readCSV(await csv.text()));
+                  } catch {
+                    setError(
+                      "Check your CSV. Each object needs a name column.",
+                    );
+                  }
+                }}
+              />
+              <button disabled={busy} className={s.new} onClick={c.newModel}>
+                <Plus />
+                New model
+              </button>
+            </div>
+            {canClose && (
+              <button
+                className={s.close}
+                aria-label="Close projects"
+                onClick={close}
+              >
+                <X />
+              </button>
+            )}
+          </header>
+          <div className={s.toolbar}>
+            <div className={s.search}>
+              <Search />
+              <input
+                type="search"
+                aria-label="Search projects"
+                placeholder="Search projects"
+                value={query}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !busy && visible?.length === 1)
+                    open(visible[0]);
+                }}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <select
+              aria-label="Sort projects"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+            >
+              <option value="recent">Last edited</option>
+              <option value="name">Name</option>
+            </select>
+          </div>
+          {error && (
+            <div className={s.error} role="alert">
+              {error}
+              <button onClick={() => run(refresh)}>Refresh</button>
+            </div>
+          )}
+          <div className={s.grid} aria-busy={busy || !projects}>
+            {visible?.map((info) => (
+              <article key={info.id} className={s.card}>
+                <button
+                  className={s.open}
+                  aria-label={"Open " + info.title}
+                  title={info.title}
+                  disabled={busy}
+                  onClick={() => open(info)}
+                >
+                  <span className={s.preview}>
+                    <Preview info={info} />
+                  </span>
+                  <span className={s.name}>
+                    <strong>{info.title}</strong>
+                    {info.id === active.id &&
+                      info.revision === active.revision && (
+                        <span className={s.badge}>
+                          <Check />
+                          Current
+                        </span>
+                      )}
+                  </span>
+                  <small>
+                    {info.count} {info.count === 1 ? "object" : "objects"} ·{" "}
+                    <time
+                      title={new Date(info.updatedAt).toLocaleString()}
+                      dateTime={new Date(info.updatedAt).toISOString()}
+                    >
+                      {modified(info.updatedAt)}
+                    </time>
+                  </small>
+                </button>
+                <button
+                  className={s.more}
+                  aria-label={"Actions for " + info.title}
+                  aria-expanded={menu === info.id}
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenu(menu === info.id ? undefined : info.id);
+                  }}
+                >
+                  <Ellipsis />
+                </button>
+                {menu === info.id && (
+                  <div className={s.menu}>
+                    <button onClick={() => setAction({ kind: "Rename", info })}>
+                      <PenLine />
+                      Rename
+                    </button>
+                    <button
+                      onClick={() => setAction({ kind: "Duplicate", info })}
+                    >
+                      <Copy />
+                      Duplicate
+                    </button>
+                    <button
+                      onClick={() =>
+                        run(async () => download(await exportModel(info.id)))
+                      }
+                    >
+                      <Download />
+                      Export CSV
+                    </button>
+                    <button onClick={() => setAction({ kind: "Delete", info })}>
+                      <Trash2 />
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+            {!projects && !error && <p role="status">Loading projects…</p>}
+            {visible?.length === 0 && (
+              <div className={s.empty}>
+                {projects?.length ? (
+                  <>
+                    <strong>No matching projects</strong>
+                    <button onClick={() => setQuery("")}>Clear search</button>
+                  </>
+                ) : (
+                  <>
+                    <strong>No saved projects yet</strong>Start a new model or
+                    import a CSV.
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <footer>
+            <span className={s.local}>
+              <Monitor />
+              {c.availability.installed
+                ? "Saved on this device."
+                : "Saved in this browser only."}{" "}
+              Export a CSV to keep a backup.
+            </span>
+            {import.meta.env.PROD && (
+              <button
+                className={s.access}
+                aria-label={c.accessLabel}
+                onClick={() => c.showAccess(true)}
+              >
+                <OfflineStatus c={c} />
+                {!c.availability.installed && (
+                  <span>
+                    <MonitorDown />
+                    Install Objectify
+                  </span>
+                )}
+              </button>
+            )}
+          </footer>
+        </div>
+      </dialog>
+      {action &&
+        (action.kind === "Delete" ? (
+          <Dialog title="Delete project?" close={() => setAction(undefined)}>
+            <p className={s.confirm}>
+              “{action.info.title}” will be removed from this browser. This
+              cannot be undone.
+            </p>
+            <footer>
+              <button onClick={() => setAction(undefined)}>Cancel</button>
+              <button className={s.remove} onClick={() => remove(action.info)}>
+                Delete project
+              </button>
+            </footer>
+          </Dialog>
+        ) : (
+          <NameDialog
+            close={() => setAction(undefined)}
+            request={{
+              title: action.kind + " project",
+              label: "Project name",
+              value:
+                action.info.title +
+                (action.kind === "Duplicate" ? " copy" : ""),
+              submit: action.kind === "Duplicate" ? "Duplicate" : "Save",
+              save: (name) => change(action, name),
+            }}
+          />
+        ))}
+    </>
+  );
+}
+
+export function SaveWarning({ c }: { c: Context }) {
+  const [confirm, setConfirm] = useState(false);
+  const conflict = c.autosave.state === "conflict";
+  if (!conflict && c.autosave.state !== "failed") return null;
+  return (
+    <>
+      <div className={s.warning} role="alert">
+        <span>
+          {conflict
+            ? "This project changed or was deleted in another tab. Your edits are unsaved."
+            : "Your edits couldn’t be saved. Check available browser storage."}
+        </span>
+        <button onClick={() => download(c.m)}>Export CSV</button>
+        {!conflict && <button onClick={c.autosave.retry}>Retry save</button>}
+        <button onClick={() => setConfirm(true)}>Reload</button>
+      </div>
+      {confirm && (
+        <Dialog title="Discard unsaved edits?" close={() => setConfirm(false)}>
+          <p>
+            Reloading will discard edits in this tab. Export a CSV first to keep
+            them.
+          </p>
+          <footer>
+            <button onClick={() => setConfirm(false)}>Cancel</button>
+            <button className={s.remove} onClick={c.autosave.discard}>
+              Discard and reload
+            </button>
+          </footer>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function StorageError({ error }: { error: Error }) {
+  return (
+    <div className={s.startup} role="alert">
+      <h1>Couldn’t open your projects</h1>
+      <p>
+        {error instanceof UpgradeBlocked
+          ? "Close other Objectify tabs so this browser can update the project library."
+          : "Check that browser storage is enabled for this site. Your saved projects haven’t been replaced."}
+      </p>
+      <button onClick={() => location.reload()}>Try again</button>
+    </div>
+  );
+}

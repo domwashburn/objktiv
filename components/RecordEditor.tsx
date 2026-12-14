@@ -1,3 +1,14 @@
+import { Structure } from "./Structure";
+import {
+  addRelated,
+  connectEntries,
+  ownerNames,
+  patchObject,
+  relatedObjects,
+  relatedSearch,
+  type Related as SharedEntry,
+} from "../structure";
+import { RowTools, rowProps } from "./RowTools";
 import {
   useId,
   useLayoutEffect,
@@ -25,7 +36,6 @@ import {
   Plus,
   Search,
   Tags,
-  Unlink2,
   Waypoints,
   X,
   Zap,
@@ -37,21 +47,8 @@ import {
   isPaletteShortcut,
   paletteShortcut,
 } from "./CommandPalette";
-import {
-  colors,
-  icons,
-  key,
-  uid,
-  type Link,
-  type Model,
-  type Obj,
-} from "../model";
-import {
-  commitRecords,
-  draftObject,
-  draftRecord,
-  type RecordRequest,
-} from "../records";
+import { colors, icons, key, type Link, type Model, type Obj } from "../model";
+import { commitRecords, draftRecord, type RecordRequest } from "../records";
 import { enabled, grants, modeNames, principals } from "../access";
 import { isPathShortcut, pathShortcut } from "./path";
 import s from "./RecordEditor.module.scss";
@@ -318,25 +315,34 @@ function Connect({
   const [verb, label] = useState("");
   const [reverse, flip] = useState(false);
   const name = term.trim();
-  const matches = model.objects.filter(
-    (x) => x.id !== o.id && x.name.toLowerCase().includes(name.toLowerCase()),
-  );
-  const exact = model.objects.some((x) => key(x) === name.toLowerCase());
-  function link(other?: Obj) {
-    if (!other && (!name || exact)) return;
-    const target = other ?? { ...draftObject(model, o.section), name };
-    const edge = {
-      id: uid(),
-      label: verb.trim(),
-      source: reverse ? target.id : o.id,
-      target: reverse ? o.id : target.id,
-    };
-    change({
-      ...model,
-      objects: other ? model.objects : [...model.objects, target],
-      links: [...model.links, edge],
-    });
+  const { cards, shared, exactCards, exactShared } = relatedSearch(model, name);
+  const matches = cards.filter((x) => x.id !== o.id);
+  const exact = exactCards.length > 0;
+  const canReuse = !reverse && !verb.trim();
+  function link(other?: Obj, sharedEntry?: SharedEntry) {
+    change(
+      connectEntries(
+        model,
+        o,
+        sharedEntry?.entry.name ?? name,
+        sharedEntry ? [sharedEntry] : [],
+        {
+          existing: other,
+          draft: true,
+          includeOrigin: true,
+          label: verb,
+          reverse,
+        },
+      ),
+    );
     close();
+  }
+  function reuse(entry: SharedEntry) {
+    const next = addRelated(model, o, entry.entry);
+    if (next !== model) {
+      change(next);
+      close();
+    }
   }
   return (
     <div
@@ -352,8 +358,11 @@ function Connect({
           !e.nativeEvent.isComposing
         ) {
           e.preventDefault();
-          const existing = matches.find((x) => key(x) === name.toLowerCase());
-          if (existing) link(existing);
+          if (exactShared.length) {
+            if (!exact && exactShared.length === 1 && canReuse)
+              reuse(exactShared[0]);
+          } else if (exactCards.length === 1 && exactCards[0].id !== o.id)
+            link(exactCards[0]);
           else if (name && !exact) link();
         }
       }}
@@ -385,13 +394,35 @@ function Connect({
           onChange={(e) => search(e.target.value)}
         />
       </div>
-      {name && !exact && (
+      {name && !exact && !exactShared.length && (
         <button className={s.createLink} onClick={() => link()}>
           <Plus />
           Create and link “{name}”
         </button>
       )}
       <div className={s.options}>
+        {shared.map((match) => {
+          const { entry, owners } = match;
+          const used = owners.some((x) => x.id === o.id);
+          return (
+            <div key={entry.id} className={s.shared}>
+              <button disabled={!canReuse || used} onClick={() => reuse(match)}>
+                <Box />
+                <span>
+                  {entry.name}
+                  <small>Used by {ownerNames(owners)} · No card</small>
+                </span>
+                {used ? "Already added" : canReuse && "Reuse"}
+              </button>
+              <button
+                onClick={() => link(undefined, match)}
+                className={s.createLink}
+              >
+                <Plus /> Create card and link “{entry.name}”
+              </button>
+            </div>
+          );
+        })}
         {matches.map((x) => (
           <button
             key={x.id}
@@ -403,7 +434,7 @@ function Connect({
             <small>{x.section}</small>
           </button>
         ))}
-        {!matches.length && !name && (
+        {!matches.length && !shared.length && !name && (
           <small>Enter a name to create a linked object.</small>
         )}
         {!matches.length && exact && (
@@ -420,10 +451,10 @@ function Related({ o, model, change, go, color }: Details & { o: Obj }) {
     (l) => l.source === o.id || l.target === o.id,
   );
   return (
-    <section className={s.related}>
+    <section data-group="linked" data-rows className={s.related}>
       <div className={s.legend}>
         <Waypoints />
-        Related objects <small>{links.length}</small>
+        Relationships <small>{links.length}</small>
         <button aria-expanded={adding} onClick={() => toggle(!adding)}>
           {adding ? (
             <>
@@ -454,7 +485,11 @@ function Related({ o, model, change, go, color }: Details & { o: Obj }) {
         )!;
 
         return (
-          <div key={l.id} className={s.link}>
+          <div
+            key={l.id}
+            className={s.link}
+            {...rowProps(l.localName || other.name)}
+          >
             <button
               className={s.follow}
               data-open={other.id}
@@ -466,7 +501,7 @@ function Related({ o, model, change, go, color }: Details & { o: Obj }) {
                 <strong>
                   {outgoing ? o.name || "This object" : other.name}
                 </strong>{" "}
-                {l.label || "→"}{" "}
+                {l.label || "→"} {l.localName && l.localName + " · "}
                 <strong>
                   {outgoing ? other.name : o.name || "This object"}
                 </strong>
@@ -480,14 +515,22 @@ function Related({ o, model, change, go, color }: Details & { o: Obj }) {
             >
               <Pencil />
             </button>
-            <button
-              title={"Unlink " + other.name}
-              onClick={() =>
-                change({ ...model, links: model.links.filter((x) => x !== l) })
+            <RowTools
+              name={l.localName || other.name}
+              noun="relationship"
+              options={[["Edit relationship", () => go(l.id, { via: l.id })]]}
+              detail={
+                "Remove this relationship with " +
+                other.name +
+                "? Both objects will be preserved."
               }
-            >
-              <Unlink2 />
-            </button>
+              remove={() =>
+                change({
+                  ...model,
+                  links: model.links.filter((x) => x.id !== l.id),
+                })
+              }
+            />
           </div>
         );
       })}
@@ -554,11 +597,56 @@ function Reference({
   );
 }
 
+function CardSuggestions({
+  model,
+  o,
+  change,
+}: Pick<Details, "model" | "change"> & { o: Obj }) {
+  const { shared } = relatedSearch(
+    { ...model, objects: model.objects.filter((x) => x.id !== o.id) },
+    o.name,
+    relatedObjects(model).filter(({ owners }) =>
+      owners.every((x) => x.id !== o.id),
+    ),
+  );
+  function choose(match: SharedEntry) {
+    const target = {
+      ...o,
+      name: match.entry.name,
+      definition: o.definition || match.entry.definition || "",
+    };
+    const next = connectEntries(model, o, target.name, [match], {
+      existing: target,
+    });
+    change(patchObject(next, o.id, target));
+  }
+  if (!shared.length) return null;
+  return (
+    <div className={s.suggestions}>
+      {shared.map((match) => (
+        <button key={match.entry.id} onClick={() => choose(match)}>
+          <Box />
+          <span>
+            {match.entry.name}
+            <small>Used by {ownerNames(match.owners)} · No card</small>
+          </span>
+          Link to this card
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ObjectFields({
   o,
   patch,
+  creating,
   ...details
-}: Details & { o: Obj; patch: (values: Partial<Obj>) => void }) {
+}: Details & {
+  o: Obj;
+  patch: (values: Partial<Obj>) => void;
+  creating: boolean;
+}) {
   const { model, change, color } = details;
   const dup = model.objects.some((x) => x.id !== o.id && key(x) === key(o));
   const t = model.tables!;
@@ -585,6 +673,9 @@ function ObjectFields({
             An object with this name already exists. They’ll stack on the
             diagram.
           </small>
+        )}
+        {creating && o.name.trim() && (
+          <CardSuggestions {...{ model, o, change }} />
         )}
         <label>
           Definition
@@ -624,7 +715,13 @@ function ObjectFields({
             />
           </label>
         </div>
-        <Related o={o} {...details} />
+        <Structure
+          key={o.id}
+          o={o}
+          {...details}
+          draft
+          linkedEditor={<Related o={o} {...details} />}
+        />
         <label>
           Notes
           <textarea
@@ -732,7 +829,7 @@ function ObjectFields({
                   {a.name}
                 </span>
               ))}
-              {!readers.length && <small>No attributes</small>}
+              {!readers.length && <small>No access levels</small>}
             </div>
           </div>
         ) : (
@@ -855,6 +952,21 @@ function RelationshipFields({
               <option key={x}>{x}</option>
             ))}
           </select>
+        </label>
+        <label>
+          Local name
+          <input
+            value={link.localName ?? ""}
+            onChange={(e) => patch({ localName: e.target.value })}
+          />
+        </label>
+        <label>
+          Relationship notes
+          <textarea
+            rows={2}
+            value={link.relationshipNotes ?? ""}
+            onChange={(e) => patch({ relationshipNotes: e.target.value })}
+          />
         </label>
         <label>
           Line style
@@ -1153,7 +1265,14 @@ export function RecordEditor({ c, request }: EditorProps) {
             </div>
           </header>
           <div className={s.content} data-scroll key={id}>
-            {object && <ObjectFields {...details} o={object} patch={patch} />}
+            {object && (
+              <ObjectFields
+                {...details}
+                o={object}
+                patch={patch}
+                creating={creating && id === initial.id && !request.copy}
+              />
+            )}
             {link && <RelationshipFields {...details} link={link} />}
           </div>
           <footer className={s.actions}>

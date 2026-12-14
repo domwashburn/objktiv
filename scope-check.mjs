@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -24,7 +25,9 @@ try {
   const save = () => click("Save permissions", dialog);
   const undo = () => page.getByTitle("Undo", { exact: true }).click();
   const tab = (name) =>
-    page.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    page
+      .getByRole("tab", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") })
+      .click();
   const mode = (value) =>
     field("Role scope", dialog).selectOption({ label: value });
   const shot = async (name) => {
@@ -40,7 +43,8 @@ try {
     assert.match(await result.innerText(), yes ? /Allowed/ : /No grant/, name);
   };
   await page.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
-  await click("Add attribute", card(3));
+  await exploreSample(page);
+  await click("Add access level", card(3));
   await field("Include Editor", dialog).check();
   assert.ok(await field("Editor action Edit", dialog).isChecked());
   await field("Editor Update", dialog).uncheck();
@@ -50,8 +54,8 @@ try {
   assert.ok(await field("Editor action Edit", dialog).isChecked());
   assert.ok(!(await field("Editor Update", dialog).isChecked()));
   await click("Cancel", dialog);
-  await click("Attributes", card(3));
-  await click("Add attribute", team);
+  await click("Access", card(3));
+  await click("Add access level", team);
   await field("Include Viewer", dialog).check();
   await save();
   await click("Roles", team);
@@ -86,13 +90,13 @@ try {
   await undo();
   assert.equal(await btn("Guest", folder).count(), 0);
   await click("Roles", folder);
-  await click("Add attribute", folder);
-  await field("Attribute name", dialog).fill("Temporary");
-  await click("Add attribute", dialog);
+  await click("Add access level", folder);
+  await field("Access level name", dialog).fill("Temporary");
+  await click("Add access level", dialog);
   await mode("Selected roles");
   await click("Guest", dialog);
   await click("Cancel", dialog);
-  await click("Add attribute", folder);
+  await click("Add access level", folder);
   assert.equal(await field("Include Temporary", dialog).count(), 0);
   assert.equal(await field("Role scope", dialog).inputValue(), "Attributes");
   assert.equal(
@@ -109,8 +113,8 @@ try {
   await click("User", dialog);
   await click("Guest", dialog);
   await click("Guest", dialog);
-  await field("Attribute name", dialog).fill("Approver");
-  await field("Attribute name", dialog).press("Enter");
+  await field("Access level name", dialog).fill("Approver");
+  await field("Access level name", dialog).press("Enter");
   await field("Approver action Move", dialog).check();
   await field("Owner action Move", dialog).check();
   await field("Owner action Share", dialog).check();
@@ -126,7 +130,7 @@ try {
   await save();
   await page.getByTitle("Show sidebar").click();
   await btn("Approver", folder).waitFor();
-  await click("Edit attribute permissions", folder);
+  await click("Edit access level permissions", folder);
   await click("Preview access");
   await field("Has Reviewer").check();
   await allowed("Share", false);
@@ -159,7 +163,7 @@ try {
   await field("Access by").selectOption("Selected roles");
   await page.getByText("Saved locally", { exact: true }).waitFor();
   await page.reload();
-  await tab("Attributes");
+  await tab("Access levels");
   await field("Permissions for").selectOption("2");
   assert.equal(await field("Access by").inputValue(), "Selected roles");
   await click("Preview access");
@@ -171,11 +175,11 @@ try {
   await click("Export CSV");
   const path = await (await download).path();
   await click("File management");
-  await click("New blank model");
+  await click("New model");
   await click("Untitled model");
   await page.locator("input[type=file]").setInputFiles(path);
   await btn("File management").waitFor();
-  await tab("Attributes");
+  await tab("Access levels");
   await field("Permissions for").selectOption("2");
   assert.equal(await field("Access by").inputValue(), "Selected roles");
   await click("Preview access");
@@ -193,7 +197,7 @@ try {
   assert.equal(await page.locator('tr[data-row="2"]').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Scoped role and attribute grids, paired grants, cancellation, preview, mobile and CSV passed",
+    "Scoped role and access level grids, paired grants, cancellation, preview, mobile and CSV passed",
   );
 } finally {
   await browser.close();

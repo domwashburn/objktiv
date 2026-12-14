@@ -61,7 +61,7 @@ export function GrantEditor({
   const group =
     request.type === "roles" && gated(original) ? "attributes" : request.type;
   const attributes = group === "attributes";
-  const noun = attributes ? "attribute" : "role";
+  const noun = attributes ? "access level" : "role";
   const [draft, stage] = useState(() =>
     enabled(original, group)
       ? c.m
@@ -151,7 +151,9 @@ export function GrantEditor({
   const missingRoles = o.accessBy === "Selected roles" && !eligible.length;
   return (
     <Dialog
-      title={(attributes ? "Attribute" : "Role") + " permissions · " + o.name}
+      title={
+        (attributes ? "Access level" : "Role") + " permissions · " + o.name
+      }
       close={close}
       className={s.dialog}
     >
@@ -166,10 +168,10 @@ export function GrantEditor({
               value={o.accessBy}
               onChange={(e) => setScope(e.target.value as Obj["accessBy"])}
             >
-              <option value="Attributes">Attributes only</option>
+              <option value="Attributes">Access levels only</option>
               <option>All roles</option>
               <option>Selected roles</option>
-              <option value="Both">Roles or attributes</option>
+              <option value="Both">Roles or access levels</option>
             </select>
           </div>
           {o.accessBy === "Selected roles" && (
@@ -213,24 +215,24 @@ export function GrantEditor({
           )}
           <small>
             {o.accessBy === "All roles"
-              ? "Anyone with a role can use the permissions of their attributes on this record."
+              ? "Anyone with a role can use the permissions of their access levels on this record."
               : o.accessBy === "Selected roles"
                 ? "Only people with a selected role can use the permissions below."
                 : o.accessBy === "Both"
-                  ? "A role or a record attribute can grant access independently."
-                  : "Only attributes on this record grant access."}
+                  ? "A role or an access level can grant access independently."
+                  : "Only access levels on this record grant access."}
           </small>
         </div>
       ) : (
         <small>
           {original.accessBy === "Attributes"
-            ? "Adding a role lets it grant access alongside this object’s attributes."
+            ? "Adding a role lets it grant access alongside this object’s access levels."
             : "Role permissions apply to this object only."}
         </small>
       )}
       <div className={s.frame}>
         <table
-          aria-label={attributes ? "Attribute matrix" : "Role matrix"}
+          aria-label={attributes ? "Access level matrix" : "Role matrix"}
           onKeyDown={navigateCells}
         >
           <thead>
@@ -246,7 +248,7 @@ export function GrantEditor({
               )}
             </tr>
             <tr>
-              <th>{attributes ? "Attribute" : "Role"}</th>
+              <th>{attributes ? "Access level" : "Role"}</th>
               {permissions.map(({ op, name }) => (
                 <th key={op} title={op}>
                   {name}
@@ -373,7 +375,7 @@ export function GrantEditor({
         }}
       >
         <input
-          aria-label={attributes ? "Attribute name" : "Role name"}
+          aria-label={attributes ? "Access level name" : "Role name"}
           placeholder={"New " + noun + " name…"}
           value={name}
           onChange={(e) => rename(e.target.value)}

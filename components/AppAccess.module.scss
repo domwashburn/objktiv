@@ -1,0 +1,67 @@
+@use "tokens" as *;
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 520;
+  letter-spacing: -0.1px;
+  color: $muted;
+  &[data-cache="ready"] {
+    color: #087566;
+  }
+  &[data-cache="failed"] {
+    color: #ae2948;
+  }
+}
+dialog.access {
+  section {
+    background: #f6f6fb;
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    div {
+      display: grid;
+      gap: 4px;
+    }
+    strong {
+      font-size: 16px;
+      letter-spacing: -0.55px;
+    }
+  }
+  p {
+    line-height: 1.55;
+    color: $muted;
+  }
+  b {
+    color: $ink;
+    font-weight: 600;
+  }
+  .note {
+    border-left: 3px solid #bcaaff;
+    padding-left: 12px;
+  }
+  button.export {
+    color: $accent;
+    max-width: 100%;
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  footer {
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+  button.install {
+    padding: 10px 14px;
+    background: $accent;
+    color: white;
+    &:hover {
+      background: #5220de;
+    }
+  }
+}

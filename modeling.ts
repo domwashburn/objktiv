@@ -1,4 +1,5 @@
 import { colors, split, uid, type Model, type Obj } from "./model";
+import { normalizeAgents, type Agent } from "./agentModel";
 import {
   operations,
   starterAttributes,
@@ -38,6 +39,7 @@ export type SectionInfo = {
   description?: string;
 };
 export type Tables = {
+  agents: Agent[];
   attributes: Attribute[];
   // Older models only stored the named actions. Seed the missing rows once.
   defaultsSeeded?: boolean;
@@ -93,7 +95,7 @@ function defaultFor(action: Item) {
   return op === action.kind ? op : undefined;
 }
 
-function seedDefaults(o: Obj) {
+export function seedDefaults(o: Obj) {
   const names = split(o.actions);
   const present = new Set(names.map(operationNamed));
   const missing = operations.filter((op) => !present.has(op));
@@ -196,6 +198,15 @@ export function normalize(m: Model): Model {
     }),
     tables: {
       defaultsSeeded: true,
+      agents: normalizeAgents(t?.agents, {
+        objects: objectIds,
+        roles: roleIds,
+        attributes: attributeIds,
+        actions,
+        views,
+        sections,
+        links: m.links,
+      }),
       attributes,
       cardOrder:
         t?.cardOrder &&

@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 const b = await chromium.launch({
@@ -13,6 +14,7 @@ try {
   });
   p.setDefaultTimeout(3000);
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   await p.waitForTimeout(1600);
   await p.screenshot({ path: "/tmp/diagram.png" });
   const frame = p.locator('[data-section="Content"]');
@@ -37,12 +39,12 @@ try {
     Math.abs((await folder.boundingBox()).x - initialCard.x - 18) < 2,
     "section drag",
   );
-  await drag(folder, 0, -210);
+  await drag(folder.locator("header"), 0, -270);
   await p
     .getByRole("group", { name: "Unassigned" })
     .getByText("Folder")
     .waitFor();
-  await drag(folder, 0, 210);
+  await drag(folder.locator("header"), 0, 270);
   await p.getByRole("group", { name: "Content" }).getByText("Folder").waitFor();
   await p.reload();
   await frame.waitFor();
@@ -54,7 +56,7 @@ try {
   await p.locator("td input").first().fill("Drive");
   await p.getByText("Diagram", { exact: true }).click();
   await p.reload();
-  await p.locator(".react-flow__node").getByText("Drive").waitFor();
+  await p.locator(".react-flow__node header").getByText("Drive").waitFor();
   const content = p.getByRole("group", { name: "Content", exact: true });
   await content.getByTitle("Content", { exact: true }).click();
   await content
@@ -82,7 +84,7 @@ try {
   await p.getByText("Export CSV").click();
   const path = await (await dl).path();
   await p.getByText("File management", { exact: true }).click();
-  await p.getByText("New blank model").click();
+  await p.getByText("New model").click();
   assert.equal(await p.locator(".react-flow__node").count(), 0);
   await p.getByText("Untitled model", { exact: true }).click();
   await p.locator("input[type=file]").setInputFiles(path);

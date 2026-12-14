@@ -1,3 +1,4 @@
+import { flatten } from "../structure";
 import {
   Fragment,
   useLayoutEffect,
@@ -82,6 +83,8 @@ const fields = {
     Line: 110,
     Direction: 126,
     Color: 110,
+    "Local name": 180,
+    "Relationship notes": 220,
   },
   Actions: {
     Object: 160,
@@ -326,7 +329,7 @@ export function Table(c: Context) {
                 }}
               >
                 <TabIcon />
-                {name}
+                {name === "Attributes" ? "Access levels" : name}
                 <small>{counts[i]}</small>
               </button>
             );
@@ -351,7 +354,7 @@ export function Table(c: Context) {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Attributes">
+              <optgroup label="Access levels">
                 {t.attributes.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -552,7 +555,7 @@ function Grid({
         <Tags />
         <span>
           {prefix}
-          {value || "No attributes"}
+          {value || "No access levels"}
         </span>
         <ArrowUpRight />
       </button>,
@@ -678,6 +681,23 @@ function Grid({
                 gated(o) ? requirement(o, t) + " · " : "Can read · ",
               )
             : text("Access label", o.access, (access) => patch({ access })),
+          ...[
+            flatten(o.fields ?? []).map((x) => x.name),
+            [
+              ...(o.localObjects ?? []).map((x) => x.name),
+              ...related.flatMap((x) => (x.localName ? [x.localName] : [])),
+            ],
+          ].map((names) =>
+            cell(
+              names.join(", "),
+              <button
+                title="Edit object details"
+                onClick={() => c.expand(o.id)}
+              >
+                {names.join(", ") || "—"}
+              </button>,
+            ),
+          ),
         ],
       });
     }
@@ -750,6 +770,10 @@ function Grid({
                   )?.color) ||
               "#9299a8",
             (color) => patch({ color }),
+          ),
+          text("Local name", l.localName, (localName) => patch({ localName })),
+          long("Relationship notes", l.relationshipNotes, (relationshipNotes) =>
+            patch({ relationshipNotes }),
           ),
         ],
       });
@@ -845,11 +869,11 @@ function Grid({
                   <RecordPicker
                     label={
                       o.accessBy === "Both"
-                        ? "Roles or attributes…"
+                        ? "Roles or access levels…"
                         : scoped
                           ? access.operation
-                            ? "Attributes for " + r.name
-                            : "Attributes…"
+                            ? "Access levels for " + r.name
+                            : "Access levels…"
                           : "Roles…"
                     }
                     choices={
@@ -858,7 +882,7 @@ function Grid({
                             ...x,
                             name:
                               x.name +
-                              ("defaults" in x ? " · Attribute" : " · Role"),
+                              ("defaults" in x ? " · Access level" : " · Role"),
                           }))
                         : access.choices
                     }
@@ -978,7 +1002,7 @@ function Grid({
       });
   } else {
     if (!matrix.length && c.visible.some((o) => enabled(o, "roles")))
-      reason = "Add a role in Roles or choose Attributes for an object.";
+      reason = "Add a role in Roles or choose Access levels for an object.";
     matrix.forEach(() =>
       operations.forEach((k) =>
         headers.push(k === "Comment" ? [k, 95] : [k[0], 52]),

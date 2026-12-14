@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -24,7 +25,9 @@ try {
   const field = (name) => p.getByLabel(name, { exact: true });
   const popup = p.locator("[popover]:popover-open");
   const tab = (name) =>
-    p.getByRole("tab", { name: new RegExp("^" + name) }).click();
+    p
+      .getByRole("tab", { name: new RegExp("^" + name + "(?:\\s*\\d+)?$") })
+      .click();
   const summary = (name, scope = folder) =>
     button("Permissions for " + name, scope);
   const diagram = () => p.getByText("Diagram", { exact: true }).first().click();
@@ -32,6 +35,7 @@ try {
   const close = () => p.keyboard.press("Escape");
   const undo = () => p.getByTitle("Undo", { exact: true }).click();
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   await button("Actions", folder).click();
   const names = () =>
     folder
@@ -63,12 +67,13 @@ try {
   await close();
   await shot("action-rows");
   const dialog = p.locator("dialog[open]");
-  await button("Update", folder).click();
+  await button("Update", folder).dblclick();
   await field("Action name").fill("Revise");
   await p.keyboard.press("Enter");
   assert.match(await summary("Revise").innerText(), /Creator/);
   const removeDelete = async () => {
     await button("Options for Delete", folder).click();
+    await button("Remove action", popup).click();
     await button("Remove", dialog).click();
     assert.equal(await summary("Delete").count(), 0);
   };
@@ -81,12 +86,12 @@ try {
   await p.keyboard.press("Enter");
   assert.match(await summary("Delete").innerText(), /Owner/);
   await undo();
-  await button("Add attribute", folder).click();
+  await button("Add access level", folder).click();
   assert.ok(await field("Creator Revise").isChecked());
   assert.equal(await field("Creator Update").count(), 0);
   assert.equal(await field("Owner Delete").count(), 0);
   await button("Cancel", dialog).click();
-  await button("Attributes", folder).click();
+  await button("Access", folder).click();
   await summary("Create").click();
   assert.equal(
     await button("Owner", popup).getAttribute("aria-pressed"),
@@ -125,7 +130,7 @@ try {
   assert.equal(await folderActions.locator('input[value="Revise"]').count(), 1);
   assert.equal(await folderActions.locator('input[value="Delete"]').count(), 0);
   await folderActions
-    .getByLabel("Attributes for Create", { exact: true })
+    .getByLabel("Access levels for Create", { exact: true })
     .click();
   assert.equal(
     await button("Viewer", popup).getAttribute("aria-pressed"),
@@ -143,7 +148,7 @@ try {
   await undo();
   assert.match(await summary("Create").innerText(), /\+2/);
   await summary("Move").click();
-  await field("Search attributes").fill("Delegated");
+  await field("Search access levels").fill("Delegated");
   await p.keyboard.press("Enter");
   assert.match(await summary("Move").innerText(), /Delegated/);
 
@@ -185,7 +190,7 @@ try {
   await button("Export CSV").click();
   const path = await (await download).path();
   await button("File management").click();
-  await button("New blank model").click();
+  await button("New model").click();
   await button("Untitled model").click();
   await p.locator("input[type=file]").setInputFiles(path);
   await button("File management").waitFor();
@@ -204,7 +209,7 @@ try {
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 390);
   assert.deepEqual(errors, []);
   console.log(
-    "Action badges, pickers, role and attribute matrices, object defaults, preview, table sync, undo and persistence passed",
+    "Action badges, pickers, role and access level matrices, object defaults, preview, table sync, undo and persistence passed",
   );
 } finally {
   await browser.close();

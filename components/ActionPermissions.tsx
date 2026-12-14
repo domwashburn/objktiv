@@ -60,7 +60,9 @@ export function ActionPermissions({
       )
     ) {
       c.notify(
-        "Add this " + (scoped ? "attribute" : "role") + " to the object first",
+        "Add this " +
+          (scoped ? "access level" : "role") +
+          " to the object first",
       );
       return;
     }
@@ -134,7 +136,7 @@ export function ActionPermissions({
                 aria-pressed={scoped}
                 onClick={() => setSource("attributes")}
               >
-                Attributes
+                Access levels
               </button>
               <button aria-pressed={!scoped} onClick={() => setSource("roles")}>
                 Roles
@@ -143,12 +145,12 @@ export function ActionPermissions({
           )}
           <RecordOptions
             key={group}
-            label={group}
+            label={scoped ? "access levels" : group}
             choices={choices.filter((x) => "defaults" in x === scoped)}
             selected={selected}
             change={(id) => save(toggle(id))}
             create={{
-              noun: scoped ? "attribute" : "role",
+              noun: scoped ? "access level" : "role",
               requireName: true,
               add: (name) => {
                 create(name);

@@ -2,6 +2,47 @@
 
 Run `npm ci` and `npm run dev` to start the browser app. Use `npm run build` to type-check and bundle. For the interaction checks, run `npx playwright install chromium` and then `npm test` with Vite running on localhost port 5173. Set `OBJECTIFY_URL` to test another port and `CHROMIUM_PATH` to use an existing Chromium executable.
 
+## Production address
+
+See the [Objectify roadmap](ROADMAP.md) for release milestones, `.ooux` project files, invitation-only collaboration and VS Code integration.
+
+Use `https://app.ooux.design` for the installed app and everyday work. Objectify is hosted on here.now. Namecheap manages DNS for `ooux.design`. The only DNS entry for the editor is a CNAME with host `app` and value `fallback.here.now`. After [here.now verifies the hostname](https://here.now/docs#custom-domains), the Objectify site belongs at the root of that subdomain. Keep the apex and `www` separate.
+
+Each browser profile keeps a separate project library for each site address. Projects saved on localhost or a preview site won't appear automatically at `app.ooux.design`. To move a project, export it as CSV at the original address, import it once at the production address and verify it there. Continue editing in the production library. The original and the import do not sync.
+
+## Install Objectify and work offline
+
+Open the production build online once. From **Projects** or the model-name menu, choose **Install Objectify** for installation options. You can also search for it in the command palette. Installation is optional. Wait for **Ready offline** before disconnecting, even if you already have an app icon.
+
+- **Chrome and Edge** offer an install prompt on supported devices. Use the same browser profile and site address to keep the same local library.
+- **Safari on Mac** uses **File → Add to Dock**. On iPhone or iPad, use **Share → Add to Home Screen**. [The installed app has separate storage](https://webkit.org/blog/14445/). Export your project before moving it, launch the app online and choose **Import CSV** on the welcome screen. Wait for **Ready offline** in the new app.
+- **Offline setup failed** means the editor download was incomplete. Check your connection and available storage, then choose **Retry offline setup**. The app cache contains static resources. Project data stays in IndexedDB.
+- **Update ready** means the next version has downloaded. Finish any open drafts and wait for **Saved locally**. Close all Objectify tabs and windows, then reopen the app. It never forces a reload during an edit.
+
+### Test and deploy
+
+Run `npm run build` then `npm run preview` to test the production app on a loopback address. The development server skips the service worker and install controls. Keep development and preview on different ports. Run `npm run test:pwa` for an isolated production test with a temporary server and browser profile. Set `CHROMIUM_PATH` to a Chrome or Edge executable, or use `PWA_BROWSER=webkit` with Playwright WebKit installed. The test simulates accepting an install prompt without installing an app on the computer.
+
+Publish only the contents of `dist/` to the existing here.now site `sacred-ravine-5vcj` with SPA routing enabled. Use the authenticated here.now publisher with `dist --slug sacred-ravine-5vcj --spa` from the repository root. Check the live version before updating. Keep credentials and local publish state out of Git. Reusing the site preserves the custom domain across releases.
+
+The Vite build generates `sw.js` from the editor, lazy views, fonts, icons and DuckDB worker and WebAssembly assets. If the logo changes, run `node pwa/icons.mjs` with Playwright Chromium installed before rebuilding. Check that `.wasm` is served as `application/wasm` and `.webmanifest` as `application/manifest+json`. Verify a direct visit to `/table`, wait for **Ready offline**, then disconnect and reload `/agents` and the diagram. The optional `vercel.json` only applies to Vercel deployments.
+
+## Getting started
+
+On your first visit or after choosing **New model**, pick a starting point.
+
+- **Brain dump** accepts one section per line, such as `Sales: Customer, Order` and `Catalog: Product, Category`. Objects on unprefixed lines stay unassigned and appear outside section frames. Repeated section names ignore case. The first occurrence of an object determines its section.
+- **Ecommerce**, **Project planning** and **Publishing** include editable objects, definitions and relationships. Renaming a template object keeps its connections.
+- **Skip and start blank** opens an empty model immediately. Closing the guide leaves your current model intact.
+
+Name the model, define objects and connect them with phrases like “Customer places Order”. Use either endpoint menu to connect objects across sections, including existing sections when replaying. Leave definitions or verbs blank to finish later. In **Actors**, choose Admin, User or Guest, enter custom system roles, or add access levels for people or agents. New names have no grants. Existing permissions and built-in access level defaults stay in effect.
+
+Choose **Create model** to open the diagram. A new model gets its own place in Projects. Closing the guide before you finish keeps your current model open.
+
+**Don’t show again** turns off automatic launches in this browser, including guide updates. Search for **Getting started** with **⌘ + /** or **Ctrl + /** to reopen the guide or clear the checkbox. Replaying the guide adds a section to the current map only when you finish. Undo removes the addition.
+
+When publishing a revised guide, increment `version` in `components/Guide.tsx`. People who saw an earlier version will see the update once unless they opted out. The command palette marks unseen revisions as **Updated**.
+
 ## Working with the map
 
 - Press **⌘ + /** on Mac or **Ctrl + /** elsewhere, or click the magnifying glass in the toolbar. Search for an object, section or relationship. Use **↑** and **↓** to move, **Enter** to open and **Esc** to close. Try typing **Add relationship**, **Actions** or **Keyboard shortcuts**. Inside the expanded editor, the same shortcut searches the draft and follows the chosen record in the breadcrumb trail.
@@ -33,15 +74,25 @@ Click **Expand details** in the inspector, press **E** with a record selected, o
 
 ## Card sections
 
+The card order is **Attributes**, **Actions**, **Views**, **Access**, **Roles**, **Related Objects**. Access levels such as Owner and Viewer appear under **Access** on the card and **Access levels** in Table.
+
+- New objects start with two editable groups under **Attributes**. **Metadata** contains Date created, Created by, Last edited and Last edited by. **State** starts with Status. Choose **… → Fill with defaults** on State to add Draft, Published and Archived as allowed values for Status. Existing choices are preserved. These describe the model and have no effect on permissions. Older objects can use **Add missing starter groups**.
+- Use **+** to add an attribute and **… → Add sub-attribute** to nest fields up to three levels. For example, **Address → Street** can contain **Street name**, **Street number** and **Unit number**. Press **Enter** for another entry at the same level. Drag a parent to move its whole group, or drag a field to reorder it among siblings. When you open an older model, entries below the third level move up to that level in reading order.
+- Choose **… → Allowed values** on a field to define its choices, one per line. For example, **Address use** might allow **Shipping** and **Mailing**. Click the value count to edit the list. Clear the list to return to a field without preset choices.
+- Use **Related Objects → +** to search by name. Choose an existing card, or use **Add without a card** for a new name. **No card** results show which objects already use that name. Select a result or press **Enter** on an exact match to reuse it. Renames and definition edits apply everywhere it's used. Removing it from one card keeps the other uses.
+- Choose **… → Create card** to give a shared entry one card and connect every use. **Link existing card** connects the uses to a card you already have. In **New object**, choose **Link to this card** on a suggestion to bring its relationships into the draft.
+- Use **Group with others** to connect different names to the same card. For example, Shipping address and Mailing address can both link to Address and keep their local names.
+- Select a row and press **Delete** or **Backspace**, or use its **…** menu. Confirm removal or press **Escape** to cancel. Removing a link keeps both objects. Removing a role or access level here affects only the current object. Undo restores the change.
+
 Click a section heading to expand or collapse it. The canvas makes room while a card is open. Inline edits save immediately. The permission grid collects edits until you choose **Save permissions**. One Undo reverses the whole save.
 
-- Hover over a row and drag the grip on the left to reorder it, or focus the grip and press **↑** or **↓**. Press **Escape** to cancel a drag. Each card keeps its own attribute and role order.
-- Use **+** beside **Actions** or **Views** to add an entry. Click an entry or press **F2** to edit it in place. Press **Enter** to save or **Escape** to cancel. Use **…** to remove it.
+- For Attributes, Actions, Views, Access and Roles, hover over a row and drag the grip on the left to reorder it, or focus the grip and press **↑** or **↓**. Press **Escape** to cancel a drag. Each card keeps its own access level and role order.
+- Use **+** beside **Actions** or **Views** to add an entry. Double-click an entry or press **F2** to edit it in place. Press **Enter** to save or **Escape** to cancel. Use **…** to remove it.
 - Every object starts with **Create**, **Read**, **Update**, **Delete** and **Comment**. Older models get any missing defaults once, after the existing actions. You can rename, reorder or remove these rows on each card. Renaming a row keeps its permission kind. To restore a removed default, add its original name with **+**.
-- Click **Assign** or the names beside an action to choose who can perform it. Search for an existing role or attribute, or type a new name and choose **Create**. Creating one here grants only this action. **Action matrix** opens the same settings for the whole object.
-- **Attributes** describe a person’s relationship to a particular record. **Roles** describe the person’s standing in the application. Use **+** beside either heading to open the permission grid. Click a permission summary on a row to open the grid at that entry.
-- Check a name for its preset permissions or select individual cells. Use the bottom row to add a custom attribute or role with Read on this object. Edit its grants before saving. Unchecking a name removes it from this object and keeps its definition in the model.
-- Click a name on the card to quickly grant or revoke Read. Rename shared roles and attributes in the table. Custom object columns and their values are available in **Objects** and in the expanded editor.
+- Click **Assign** or the names beside an action to choose who can perform it. Search for an existing role or access level, or type a new name and choose **Create**. Creating one here grants only this action. **Action matrix** opens the same settings for the whole object.
+- **Access** lists levels such as Owner and Viewer that describe a person’s relationship to a particular record. **Roles** describe the person’s standing in the application. Use **+** beside either heading to open the permission grid. Click a permission summary on a row to open the grid at that entry.
+- Check a name for its preset permissions or select individual cells. Use the bottom row to add a custom access level or role with Read on this object. Edit its grants before saving. Unchecking a name removes it from this object and keeps its definition in the model.
+- Double-click a name under Access or Roles to quickly grant or revoke Read. Rename shared roles and access levels in the table. Custom object columns and their values are available in **Objects** and in the expanded editor.
 
 ## Moving between the diagram and table
 
@@ -54,28 +105,71 @@ Use the Diagram and Table tabs to resume work where you left off. To follow a sp
 
 ## Modeling access
 
-Open **Attributes → +** on a card to choose the role scope above the action grid. File, Folder and Workspace start with attributes in the example. Older role-based models retain their permissions.
+Open **Access → +** on a card to choose the role scope above the action grid. File, Folder and Workspace start with access levels in the example. Older role-based models retain their permissions.
 
 | Scope               | What grants access                                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Attributes only     | A person’s attributes on the record determine their permissions.                                                       |
-| All roles           | The person must have a role. Their attributes grant the actions.                                                       |
-| Selected roles      | The person must have one of the selected roles. Their attributes grant the actions. An empty selection grants nothing. |
-| Roles or attributes | Either source can grant an action independently.                                                                       |
+| Access levels only     | A person’s access levels on the record determine their permissions.                                                       |
+| All roles           | The person must have a role. Their access levels grant the actions.                                                       |
+| Selected roles      | The person must have one of the selected roles. Their access levels grant the actions. An empty selection grants nothing. |
+| Roles or access levels | Either source can grant an action independently.                                                                       |
 | Roles               | Role grants alone apply. Select this mode in the inspector or **Access → Matrix**.                                     |
 
 For example, choose **Selected roles**, select **Admin** and **User**, and check **Share** for **Reviewer**. A User who reviews this folder can share it. A Guest who reviews it cannot. The same person can be an Owner on a different folder.
 
 - The permission grid follows the actions on the card. An action such as Upload can inherit Create. Removing a default action keeps the underlying permission for other actions and views that use it. Changing a single inherited action makes an exception for that cell. Custom actions such as Share use their own grants. **Access → Action matrix** lets you compare named actions and reset exceptions.
-- **Attributes** includes Owner, Creator, Contributor, Viewer and Commenter. Add Editor, Reviewer or a custom name from the card. Use **Edit attribute defaults** in the table to change shared defaults. A tinted cell marks an exception. Views require Read and can be turned off individually.
+- **Access levels** includes Owner, Creator, Contributor, Viewer and Commenter. Add Editor, Reviewer or a custom name from the card. Use **Edit access level defaults** in the table to change shared defaults. A tinted cell marks an exception. Views require Read and can be turned off individually.
 - **Roles** offers Admin, User and Guest as starting points alongside your own roles. Adding a second source on a card starts with only the selected entries from that source. Existing grants stay in place.
-- **Access → Preview** tests a role and one or more attributes together. Each result lists the entries that grant access. **View as** filters table rows by role or attribute. Choose an attribute and pair it with a role for models with combined rules. Select **All records** to clear the filter.
+- **Access → Preview** tests a role and one or more access levels together. Each result lists the entries that grant access. **View as** filters table rows by role or access level. Choose an access level and pair it with a role for models with combined rules. Select **All records** to clear the filter.
 
-## Data
+## Defining agents
 
-IndexedDB saves one active model in the current browser profile and origin. DuckDB-Wasm maintains in-memory objects, sections and relationships tables for queries. Access fields describe your design and do not enforce permissions.
+Open **Agents** beside Diagram and Table. Agents belong to the model and stay off the OOUX/TOM diagram.
 
-Use the model-name menu to export a CSV before starting another model, loading the example or importing a replacement. The export includes a model row with roles, attributes, permissions and custom columns, object rows with coordinates and embedded images, and link rows. Treat it as private data. You can also import a flat object CSV with a name column and optional definition, actions, views, access and section columns. The bundled example.csv uses a separate parent shorthand for initial setup.
+- **All agents** shows each agent’s purpose, scope, triggers and status. Press **/** to search by name, purpose, scope or trigger. Filter by status or trigger and sort by name or creation order. The sidebar groups subagents under their parents. From any workspace, press **⌘ + /** or **Ctrl + /** and search for an agent.
+- **Add agent** opens a draft form. Start blank or choose Research for a chat assistant or Review for a workflow step. Name the agent, describe its purpose and select **Create agent** to open the editor. Cancel leaves the model unchanged. The templates remain available after you create your first agent.
+- **Overview** opens when you select a saved agent. Review its instructions, triggers, callers and permissions. The summary distinguishes actions that need approval from choices the model blocks. Select the name of a related agent to open its overview.
+- **Edit agent** opens the definition. The edit links in Overview go straight to individual settings. Changes save automatically. Use **Done** to review them or **All agents** to return to your filtered list. Reloading an agent URL reopens the same section in the current local model.
+- Use the **…** menu on a row or an agent’s page to rename, duplicate, create a subagent, archive or delete. Restoring an archived agent returns it to Draft.
+
+### Scope
+
+In **Definition & triggers**, choose the records the agent can work with. The scope limits the object list for permissions and change observers. It grants no actions. Narrowing it keeps excluded settings inactive until the scope includes those objects again.
+
+| Scope | Which records are in scope |
+| --- | --- |
+| System | All object types in the model. |
+| Section | The objects currently in one named section. |
+| Object type | Records of one type, such as File. |
+| Object instance | One record per run, optionally including directly related records of selected types. |
+
+For an instance, choose the current record, a record supplied by a trigger, a user selection or a fixed ID in the source system. For example, an agent working on one File can include its linked Versions. Set permissions separately for File and Version. Objectify stores the selection rule and does not look up individual records.
+
+### Triggers and authority
+
+1. In **Definition & triggers**, describe the job, expected output, limits and when to hand work to a person. Add as many triggers as needed. Chat accepts an entry point, a deterministic workflow names a workflow and step, and a schedule records its time zone and recurrence. **Observe changes** watches one object type and can include a filter. **Other** covers custom events.
+2. In **Permissions** or **Delegation**, set **Invokable by**. Users and agents have separate controls. Choose no users, any user or selected roles. For agents, choose none, any other agent, the parent only or selected agents. **Any agent** includes future agents. **Parent agent only** follows the current parent and allows no agent when there is no parent. Automatic triggers are defined separately.
+3. In **Permissions**, open a model object and set each action to **Block**, **Ask first** or **Allow**. Choose an approval role for actions that require review. Views require the object's Read action and follow its approval setting. Record scope describes which records the agent may use. A new agent starts with no direct callers or object grants. Observing an event grants no access to the record.
+4. In **Delegation**, choose whether the agent acts for itself, the person who invoked it or a named person. When acting for someone, the action must also be available to that person under the model’s role and access level rules. Use **Preview caller** in Permissions to test eligible roles. An agent acting for itself can opt into the same restrictions with **Limit to model permissions**. A dimmed choice stays saved while the model blocks it.
+5. Assign a parent or create a subagent. Each agent keeps its permissions. **Can contact** allows a message in one direction. **Can invoke** lists the agents that accept a direct invocation from this agent. Changing the hierarchy or messaging permissions never copies object grants.
+
+For example, set a fact checker’s parent to a research assistant, choose **No users** and **Parent agent only**, then allow Read on Article. The research assistant can invoke the fact checker. To require review before the fact checker posts feedback, set Comment to **Ask first** and select an approval role.
+
+The editor saves changes locally and supports Undo and Redo. Duplicating an agent copies its settings into a new draft. Removing an object clears its grants and flags any observer that needs a replacement target. Removing a parent leaves its subagents in the model. Status, instructions and trigger settings document the design. Objectify does not execute agents, send messages, schedule jobs or enforce access.
+
+## Projects and local storage
+
+Click the **Objectify** logo, choose **Project library** in the model-name menu, or search for **Projects** with **⌘ + /** or **Ctrl + /**. Search by title, sort by name or last edit, and click a preview to open a project. Use **…** on a card to rename, duplicate, export or delete it. Deleting a project requires confirmation and cannot be undone.
+
+Objectify brings your previously saved model into the library automatically. Each new model, sample or CSV import gets its own project. Edits save to the open project. Reloading a tab returns to its project and a new tab opens the last project you chose. Objectify remembers each diagram's pan and zoom on this device. Switching projects resets filters, selection and Undo history.
+
+Wait for **Saved locally** before closing the tab. If saving fails, keep the tab open, export a CSV, check your browser storage, and retry. If another tab has changed or deleted the project, Objectify stops the older tab from overwriting it. Export unsaved edits before choosing **Reload** to discard them.
+
+The library lives in IndexedDB for this browser profile and site. There is no account or cloud backup. Clearing site data, losing the profile or leaving private browsing can remove projects. Keep a separate backup of important work with **Export CSV**. A CSV is a snapshot, and importing it creates an independent project.
+
+The export includes a model row with agent definitions, triggers, delegation, roles, access levels, permissions and custom columns, object rows with coordinates and embedded images, and link rows. Treat it as private data. You can also import a flat object CSV with a name column and optional definition, actions, views, access and section columns. The bundled example.csv uses a separate parent shorthand for initial setup.
+
+DuckDB-Wasm maintains in-memory objects, sections and relationships tables for queries. Access fields describe your design and do not enforce permissions.
 
 ## Canvas sections
 

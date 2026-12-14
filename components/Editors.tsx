@@ -1,3 +1,4 @@
+import { Structure } from "./Structure";
 import { useState } from "react";
 import {
   X,
@@ -16,7 +17,7 @@ import { enabled, modeNames } from "../access";
 import type { Context } from "../main";
 import { icons, key, colors, type Obj, type Link } from "../model";
 import s from "./ui.module.scss";
-import { RelationshipRow } from "./RelationshipRow";
+
 import { pathShortcut } from "./path";
 function Section({ c, o }: { c: Context; o: Obj }) {
   return (
@@ -36,7 +37,7 @@ export function Inspector(c: Context) {
     o = m.objects.find((a) => a.id === id),
     l = m.links.find((a) => a.id === id);
   const [pick, setPick] = useState(false);
-  const related = m.links.filter((l) => l.source === id || l.target === id);
+
   const patch = (p: Partial<Obj>) => c.patch(id, p);
   const wire = (p: Partial<Link>) =>
     update({ ...m, links: m.links.map((a) => (a === l ? { ...a, ...p } : a)) });
@@ -202,7 +203,7 @@ export function Inspector(c: Context) {
               onClick={() => c.showPermissions(o.id, undefined, "attributes")}
             >
               <Table2 />
-              Edit attribute permissions
+              Edit access level permissions
               <ArrowUpRight />
             </button>
           )}
@@ -216,12 +217,7 @@ export function Inspector(c: Context) {
             </label>
           )}
           <hr />
-          <strong>
-            Related objects <small>{related.length}</small>
-          </strong>
-          {related.map((link) => (
-            <RelationshipRow c={c} key={link.id} link={link} compact />
-          ))}
+          <Structure key={o.id} model={m} o={o} change={update} go={select} />
           <select
             aria-label="Connect object"
             value=""
@@ -310,6 +306,20 @@ export function Inspector(c: Context) {
               autoFocus
               value={l.label}
               onChange={(e) => wire({ label: e.target.value })}
+            />
+          </label>
+          <label>
+            Local name
+            <input
+              value={l.localName ?? ""}
+              onChange={(e) => wire({ localName: e.target.value })}
+            />
+          </label>
+          <label>
+            Relationship notes
+            <textarea
+              value={l.relationshipNotes ?? ""}
+              onChange={(e) => wire({ relationshipNotes: e.target.value })}
             />
           </label>
           <label>

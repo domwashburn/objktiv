@@ -1,10 +1,16 @@
 import {
+  Guide,
+  hiddenGuide,
+  guideUpdated,
+  type GuideMode,
+} from "./components/Guide";
+import {
   NameDialog,
   RelationshipDialog,
   Shortcuts,
   type NameRequest,
 } from "./components/Workspace";
-import { workspace, type Sheet } from "./workspace";
+import { agentPath, workspace, type AgentPane, type Sheet } from "./workspace";
 import {
   CommandPalette,
   isPaletteShortcut,
@@ -12,25 +18,43 @@ import {
 } from "./components/CommandPalette";
 import brand from "./identity.svg?url";
 import { RecordEditor } from "./components/RecordEditor";
+import {
+  ProjectLibrary,
+  StorageError,
+  SaveWarning,
+} from "./components/ProjectLibrary";
+import { prepare, restoreTab, type Project } from "./projects";
+import { useAutosave } from "./useAutosave";
+import { useAvailability } from "./offline";
+import { AppAccess, OfflineStatus } from "./components/AppAccess";
 import type { RecordRequest, Drop } from "./records";
 import { normalize } from "./modeling";
+import { AgentCreate, type AgentRequest } from "./components/AgentCreate";
+import type { Agent } from "./agentModel";
 import { place, restoreFrames } from "./sections";
-import { Suspense, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
   NavLink,
   useLocation,
+  useMatch,
   useNavigate,
 } from "react-router-dom";
 import "@fontsource-variable/inter";
 import "@xyflow/react/dist/style.css";
-import { Diagram, PathView, Table, Inspector, Sidebar } from "./components";
+import {
+  Agents,
+  Diagram,
+  PathView,
+  Table,
+  Inspector,
+  Sidebar,
+} from "./components";
 import { isPathShortcut } from "./components/path";
 import {
   colors,
   example,
-  initialize,
   uid,
   download,
   readCSV,
@@ -38,10 +62,11 @@ import {
   type Obj,
   type Link,
 } from "./model";
-import { load, save, search } from "./storage";
+import { search } from "./storage";
 import {
   ChevronDown,
   Search,
+  Bot,
   Workflow,
   Table2,
   Undo2,
@@ -53,19 +78,45 @@ import {
   FilePlus,
   PenLine,
   FolderOpen,
+  Library,
+  MonitorDown,
   X,
 } from "lucide-react";
 import s from "./components/ui.module.scss";
 export type Context = ReturnType<typeof useModel>;
-const past: Model[] = [],
-  future: Model[] = [];
-function useModel(initial: Model) {
-  const session = useRef(workspace());
+type EditorProject = Project & { welcome?: boolean; fitSections?: string[] };
+type Activate = (project: EditorProject | undefined) => void;
+function useModel(project: EditorProject, activate: Activate) {
+  const { past, future } = useRef<{ past: Model[]; future: Model[] }>({
+    past: [],
+    future: [],
+  }).current;
+  const [emptyLibrary] = useState(() => !!project.welcome && hiddenGuide());
+  const [library, showLibrary] = useState(emptyLibrary);
+  const availability = useAvailability();
+  const [accessOpen, showAccess] = useState(false);
+  const [guide, showGuide] = useState<GuideMode | undefined>(() =>
+    hiddenGuide()
+      ? undefined
+      : project.welcome
+        ? "welcome"
+        : project.revision && guideUpdated()
+          ? "replay"
+          : undefined,
+  );
+  const [initialSession] = useState(() => workspace(project.id));
+  const session = useRef(initialSession);
   const navigate = useNavigate();
-  const isTable = useLocation().pathname === "/table";
+  const { pathname } = useLocation();
+  const isTable = pathname === "/table";
+  const agentRoute = useMatch("/agents/:agentId?/:pane?");
+  const isAgents = !!agentRoute;
+  const [agentRequest, requestAgent] = useState<AgentRequest>();
   const [dialog, ask] = useState<NameRequest>();
   const [linking, askLink] = useState(false);
-  const [notice, notify] = useState<string>();
+  const [notice, notify] = useState<string | undefined>(
+    project.fitSections ? "Map ready · click a card to edit" : undefined,
+  );
   const [editor, editRecord] = useState<RecordRequest>();
   const [path, isolate] = useState<{ id: string; draft?: Model }>();
   const [help, showHelp] = useState(false);
@@ -75,23 +126,31 @@ function useModel(initial: Model) {
       return () => clearTimeout(timer);
     }
   }, [notice]);
-  const [m, set] = useState(() => normalize(initialize(initial))),
+  const [m, set] = useState(project.model),
     [filter, filterBy] = useState(""),
     [query, find] = useState(""),
     [selected, select] = useState(""),
-    [focus, center] = useState<{
-      id: string;
-      frame?: boolean;
-      inTable?: boolean;
-      permissions?: boolean;
-      group?: "attributes" | "roles";
-      actionId?: string;
-      sheet?: Sheet;
-    }>(),
+    [focus, center] = useState<
+      | {
+          id: string;
+          frame?: boolean;
+          fitSections?: string[];
+          inTable?: boolean;
+          permissions?: boolean;
+          group?: "attributes" | "roles";
+          actionId?: string;
+          sheet?: Sheet;
+        }
+      | undefined
+    >(
+      project.fitSections
+        ? { id: project.fitSections[0], fitSections: project.fitSections }
+        : undefined,
+    ),
     [side, toggle] = useState(innerWidth > 800),
     [reset, refresh] = useState(0),
-    [matches, match] = useState<string[]>(),
-    [status, statusSet] = useState("Saved locally");
+    [matches, match] = useState<string[]>();
+  const autosave = useAutosave(project, m, guide === "welcome" || emptyLibrary);
   useEffect(() => {
     const phone = matchMedia("(max-width: 800px)");
     const hideWhenOverlay = () => {
@@ -100,22 +159,9 @@ function useModel(initial: Model) {
     phone.addEventListener("change", hideWhenOverlay);
     return () => phone.removeEventListener("change", hideWhenOverlay);
   }, []);
-  useLayoutEffect(() => {
-    // An older write can finish while the latest model is still saving.
-    let current = true;
-    statusSet("Saving…");
-    save(m).then(
-      () => {
-        if (current) statusSet("Saved locally");
-      },
-      () => {
-        if (current) statusSet("Save failed · export CSV");
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [m]);
+  useEffect(() => {
+    document.title = m.title + " · Objectify";
+  }, [m.title]);
   useEffect(() => {
     let live = true;
     match(undefined);
@@ -226,6 +272,7 @@ function useModel(initial: Model) {
     }
   }
   function add(drop?: Drop, copy?: Obj, sectionName?: string) {
+    if (isAgents) navigate("/");
     editRecord({
       kind: "create",
       drop,
@@ -234,6 +281,20 @@ function useModel(initial: Model) {
         sectionName ??
         (filter || (m.sections.length === 1 ? m.sections[0] : "")),
     });
+  }
+  function showAgent(id: string, pane: AgentPane = "overview") {
+    if (innerWidth <= 800) toggle(false);
+    navigate(agentPath(id, pane));
+  }
+  function createAgent(request: AgentRequest = {}) {
+    requestAgent(request);
+  }
+  function saveAgent(agent: Agent, continuing = false) {
+    const t = m.tables!;
+    const agents = t.agents.some((a) => a.id === agent.id)
+      ? t.agents.map((a) => (a.id === agent.id ? agent : a))
+      : [...t.agents, agent];
+    update({ ...m, tables: { ...t, agents } }, continuing);
   }
   function expand(id: string) {
     const link = m.links.some((l) => l.id === id);
@@ -332,19 +393,62 @@ function useModel(initial: Model) {
     if (filter === old && old) filterBy(name);
     if (!name) notify("Section removed · objects unassigned");
   }
-  function replace(next: Model) {
+  function appendSection(next: Model) {
     update(restoreFrames(next));
     filterBy("");
     find("");
     select("");
+    if (isAgents) navigate("/agents", { replace: true });
     session.current = workspace();
     center(undefined);
-    notify("Model replaced");
     refresh(reset + 1);
+  }
+  function openProject(next: EditorProject | undefined) {
+    if (next?.fitSections) navigate("/");
+    else if (isAgents) navigate("/agents", { replace: true });
+    activate(next);
+  }
+  function createProject(next: Model, fitSections?: string[]) {
+    const model = prepare(next);
+    autosave.whenSaved(() =>
+      openProject({ id: uid(), revision: 0, model, fitSections }),
+    );
+  }
+  function blank() {
+    createProject({
+      title: "Untitled model",
+      objects: [],
+      links: [],
+      sections: [],
+      frames: [],
+    });
+  }
+  function newModel() {
+    if (hiddenGuide()) blank();
+    else
+      autosave.whenSaved(() => {
+        showLibrary(false);
+        showGuide("blank");
+      });
   }
   const sectionColor = (name: string) =>
     m.tables!.sections.find((s) => s.name === name)?.color || colors[5];
   return {
+    projectId: project.id,
+    availability,
+    accessOpen,
+    showAccess,
+    accessLabel: availability.installed
+      ? "Offline access"
+      : "Install Objectify",
+    library,
+    openLibrary: () => autosave.whenSaved(() => showLibrary(true)),
+    closeLibrary: () => showLibrary(false),
+    openProject,
+    createProject,
+    autosave,
+    canUndo: !!past.length,
+    canRedo: !!future.length,
     session: session.current,
     showRecord,
     showSheet(sheet: Sheet) {
@@ -363,8 +467,20 @@ function useModel(initial: Model) {
       navigate("/table");
     },
     isTable,
+    isAgents,
+    agentId: agentRoute?.params.agentId,
+    agentPane: agentRoute?.params.pane,
+    showAgent,
+    createAgent,
+    saveAgent,
+    agentRequest,
+    requestAgent,
     ask,
     showHelp,
+    guide,
+    showGuide,
+    blank,
+    newModel,
     dialog,
     help,
     notice,
@@ -373,7 +489,7 @@ function useModel(initial: Model) {
     m,
     update,
     patch,
-    selected,
+    selected: isAgents ? "" : selected,
     select,
     path,
     isolate,
@@ -397,18 +513,25 @@ function useModel(initial: Model) {
     history,
     remove,
     section,
-    replace,
+    appendSection,
     reset,
-    status,
+    status: autosave.status,
     color: (o: Obj) => o.color || sectionColor(o.section),
   };
 }
-function App({ initial }: { initial: Model }) {
-  const c = useModel(initial),
+function App({
+  project,
+  activate,
+}: {
+  project: EditorProject;
+  activate: Activate;
+}) {
+  const navigate = useNavigate();
+  const c = useModel(project, activate),
     { m, side, selected } = c;
   const [menu, open] = useState(false);
   const [palette, showPalette] = useState(false);
-  const table = useLocation().pathname === "/table";
+  const { isTable: table, isAgents: agents } = c;
   useEffect(() => {
     function search(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]")) return;
@@ -451,7 +574,9 @@ function App({ initial }: { initial: Model }) {
       );
       if (e.key === "Escape") {
         if (menu) open(false);
-        else if (c.selected) c.select("");
+        else if (agents) {
+          if (innerWidth <= 800) c.toggle(false);
+        } else if (c.selected) c.select("");
         else if (c.query) c.find("");
         else if (c.filter) c.filterBy("");
       }
@@ -466,6 +591,13 @@ function App({ initial }: { initial: Model }) {
         }
         if (e.key === "/") {
           e.preventDefault();
+          const directory = document.querySelector<HTMLInputElement>(
+            "[data-agent-search]",
+          );
+          if (directory) {
+            directory.select();
+            return;
+          }
           const search = () =>
             document.querySelector<HTMLInputElement>("aside input")?.select();
           if (c.side) search();
@@ -490,10 +622,18 @@ function App({ initial }: { initial: Model }) {
   return (
     <div className={s.app} onClick={() => open(false)}>
       <nav data-sidebar={side}>
-        <div className={s.brand}>
+        <button
+          className={s.brand}
+          aria-label="Projects"
+          title="Open project library"
+          onClick={c.openLibrary}
+        >
           <img width="28" height="28" alt="" src={brand} />
           Objectify
-        </div>
+          <span>
+            <Library /> Projects
+          </span>
+        </button>
 
         <button
           aria-expanded={menu}
@@ -508,6 +648,10 @@ function App({ initial }: { initial: Model }) {
         </button>
         {menu && (
           <div className={s.menu}>
+            <button onClick={c.openLibrary}>
+              <Library />
+              Project library
+            </button>
             <button
               onClick={() => {
                 c.ask({
@@ -522,21 +666,11 @@ function App({ initial }: { initial: Model }) {
               <PenLine />
               Rename model
             </button>
-            <button
-              onClick={() =>
-                c.replace({
-                  title: "Untitled model",
-                  objects: [],
-                  links: [],
-                  sections: ["General"],
-                  frames: [],
-                })
-              }
-            >
+            <button onClick={c.newModel}>
               <FilePlus />
-              New blank model
+              New model
             </button>
-            <button onClick={() => c.replace(example)}>
+            <button onClick={() => c.createProject(example)}>
               <FolderOpen />
               Load file management
             </button>
@@ -554,23 +688,41 @@ function App({ initial }: { initial: Model }) {
                 onChange={async (e) => {
                   open(false);
                   try {
-                    c.replace(readCSV(await e.target.files![0].text()));
+                    const file = e.target.files?.[0];
+                    if (file) c.createProject(readCSV(await file.text()));
                   } catch {
                     alert("Check your CSV. Each object needs a name column.");
                   }
                 }}
               />
             </label>
+            {import.meta.env.PROD && (
+              <button
+                className={s.installOption}
+                aria-label={c.accessLabel}
+                onClick={() => c.showAccess(true)}
+              >
+                <MonitorDown />
+                <span>
+                  {c.accessLabel}
+                  <OfflineStatus c={c} />
+                </span>
+              </button>
+            )}
           </div>
         )}
         <div className={s.tabs}>
-          <NavLink to="/" className={!table ? s.current : ""}>
+          <NavLink to="/" className={!table && !agents ? s.current : ""}>
             <Workflow />
             Diagram
           </NavLink>
           <NavLink to="/table" className={table ? s.current : ""}>
             <Table2 />
             Table
+          </NavLink>
+          <NavLink to="/agents" className={agents ? s.current : ""}>
+            <Bot />
+            Agents
           </NavLink>
         </div>
         <div className={s.right}>
@@ -585,14 +737,14 @@ function App({ initial }: { initial: Model }) {
             <kbd>{paletteShortcut}</kbd>
           </button>
           <button
-            disabled={!past.length}
+            disabled={!c.canUndo}
             title="Undo"
             onClick={() => c.history(true)}
           >
             <Undo2 />
           </button>
           <button
-            disabled={!future.length}
+            disabled={!c.canRedo}
             title="Redo"
             onClick={() => c.history(false)}
           >
@@ -600,18 +752,21 @@ function App({ initial }: { initial: Model }) {
           </button>
           <i />
           <button
-            aria-label="Add object"
+            aria-label={agents ? "Add agent" : "Add object"}
             className={s.primary}
-            onClick={() => c.add()}
+            onClick={() => (agents ? c.createAgent() : c.add())}
           >
             <Plus />
-            Add object
+            {agents ? "Add agent" : "Add object"}
           </button>
         </div>
       </nav>
       <main>
+        {c.library && <ProjectLibrary c={c} />}
+        {c.accessOpen && <AppAccess c={c} />}
+        <SaveWarning c={c} />
         <Sidebar key={"sidebar-" + c.reset} {...c} />
-        {!side && (
+        {!agents && !side && (
           <button
             className={s.reveal}
             title="Show sidebar"
@@ -623,11 +778,13 @@ function App({ initial }: { initial: Model }) {
         <Suspense
           fallback={
             <div className={s.loading} role="status">
-              Opening {table ? "table" : "diagram"}…
+              Opening {agents ? "agents" : table ? "table" : "diagram"}…
             </div>
           }
         >
-          {table ? (
+          {agents ? (
+            <Agents key={c.reset} {...c} />
+          ) : table ? (
             <Table key={c.reset} {...c} />
           ) : (
             <Diagram key={c.reset} {...c} />
@@ -637,13 +794,35 @@ function App({ initial }: { initial: Model }) {
         {c.notice && (
           <div role="status" className={s.toast}>
             {c.notice}
-            <button onClick={() => c.history(true)}>Undo</button>
+            {c.canUndo && <button onClick={() => c.history(true)}>Undo</button>}
             <button aria-label="Dismiss" onClick={() => c.notify(undefined)}>
               <X />
             </button>
           </div>
         )}
+        {c.guide && (
+          <Guide
+            mode={c.guide}
+            blank={c.blank}
+            importModel={c.createProject}
+            model={m}
+            close={() => c.showGuide(undefined)}
+            create={(next, sections) => {
+              if (c.guide !== "replay") {
+                c.createProject(next, sections);
+                return;
+              }
+              c.appendSection(next);
+              c.showGuide(undefined);
+              c.notify("Map ready · click a card to edit");
+              c.center({ id: sections[0], fitSections: sections });
+              if (innerWidth <= 800) c.toggle(false);
+              navigate("/");
+            }}
+          />
+        )}
         {palette && <CommandPalette c={c} close={() => showPalette(false)} />}
+        {c.agentRequest && <AgentCreate c={c} request={c.agentRequest} />}
         {c.editor && <RecordEditor c={c} request={c.editor} />}
         {c.path &&
           (c.path.id ? (
@@ -678,12 +857,34 @@ function App({ initial }: { initial: Model }) {
     </div>
   );
 }
-load()
-  .catch(() => undefined)
-  .then((m) =>
-    createRoot(document.getElementById("root")!).render(
-      <BrowserRouter>
-        <App initial={m || example} />
-      </BrowserRouter>,
-    ),
+function Root() {
+  const [project, setProject] = useState<EditorProject>();
+  const [error, setError] = useState<Error>();
+  const activate: Activate = (next) =>
+    setProject(
+      next ?? {
+        id: uid(),
+        revision: 0,
+        model: prepare(example),
+        welcome: true,
+      },
+    );
+  useEffect(() => {
+    restoreTab().then(activate).catch(setError);
+  }, []);
+  if (error) return <StorageError error={error} />;
+  if (!project) return null;
+  return (
+    <App
+      key={project.id + "/" + project.revision}
+      project={project}
+      activate={activate}
+    />
   );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <BrowserRouter>
+    <Root />
+  </BrowserRouter>,
+);

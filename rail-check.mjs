@@ -1,3 +1,4 @@
+import { exploreSample } from "./sample.mjs";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
@@ -58,6 +59,7 @@ try {
     await press("Enter");
   };
   await p.goto(process.env.OBJECTIFY_URL ?? "http://localhost:5173");
+  await exploreSample(p);
   await card(3).waitFor();
   await p.waitForTimeout(500);
   const count = await edges.count();

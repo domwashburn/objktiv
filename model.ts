@@ -60,7 +60,19 @@ export const colors = [
   "#68718a",
   "#2e5af5",
 ];
+export const maxAttributeLevels = 3;
+export type Field = {
+  id: string;
+  name: string;
+  preset?: "metadata" | "state";
+  children?: Field[];
+  allowedValues?: string[];
+};
+// The same id on different cards represents one shared related object.
+export type LocalObject = { id: string; name: string; definition?: string };
 export type Obj = {
+  fields?: Field[];
+  localObjects?: LocalObject[];
   id: string;
   name: string;
   plural?: string;
@@ -83,6 +95,8 @@ export type Obj = {
   collapsed?: boolean;
 };
 export type Link = {
+  localName?: string;
+  relationshipNotes?: string;
   id: string;
   source: string;
   target: string;
@@ -103,12 +117,115 @@ export type Model = {
   links: Link[];
 };
 export const uid = () => crypto.randomUUID();
+export function starterFields(existing: Field[] = []): Field[] {
+  const result = [...existing];
+  for (const preset of ["metadata", "state"] as const) {
+    if (
+      result.some(
+        (f) => f.preset === preset || f.name.trim().toLowerCase() === preset,
+      )
+    )
+      continue;
+    const group: Field = {
+      id: uid(),
+      preset,
+      name: preset === "metadata" ? "Metadata" : "State",
+    };
+    fillDefaults(group, false);
+    result.push(group);
+  }
+  return result;
+}
+const statusValues = ["Draft", "Published", "Archived"];
+export function uniqueValues(values: string[]) {
+  const seen = new Set<string>();
+  return values
+    .map((v) => v.trim())
+    .filter((v) => {
+      if (!v || seen.has(v.toLowerCase())) return false;
+      seen.add(v.toLowerCase());
+      return true;
+    });
+}
+
+export function fillDefaults(group: Field, values = true) {
+  let changed = false;
+  function ensure(name: string): Field {
+    const rows = (group.children ??= []);
+    const existing = rows.find(
+      (x) => x.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) return existing;
+    const row = { id: uid(), name };
+    rows.push(row);
+    changed = true;
+    return row;
+  }
+  if (group.preset === "metadata") {
+    for (const name of [
+      "Date created",
+      "Created by",
+      "Last edited",
+      "Last edited by",
+    ])
+      ensure(name);
+  } else if (group.preset === "state") {
+    const status = ensure("Status");
+    if (values && !status.children?.length) {
+      const current = status.allowedValues ?? [];
+      const next = uniqueValues([...current, ...statusValues]);
+      if (next.length !== current.length) {
+        status.allowedValues = next;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+// Only the old State preset generated choices as children. Leave similarly
+// named user-defined groups and any nested field definitions alone.
+function migrateStatus(field: Field): Field {
+  const entries = field.children;
+  if (
+    key(field) !== "status" ||
+    !entries?.length ||
+    entries.some((x) => x.children?.length || x.allowedValues?.length) ||
+    !entries.every((x) => statusValues.includes(x.name))
+  )
+    return field;
+  const { children, ...rest } = field;
+  return {
+    ...rest,
+    allowedValues: uniqueValues([
+      ...(field.allowedValues ?? []),
+      ...entries.map((x) => x.name),
+    ]),
+  };
+}
+
+// Older models and CSV files allowed arbitrary nesting. Keep every name and
+// id in reading order, hoisting only entries below the supported depth.
+function limitFields(rows: Field[], level = 1): Field[] {
+  return rows.flatMap((row) => {
+    if (!row.children?.length) return [row];
+    const { children, ...field } = row;
+    const next = limitFields(
+      row.preset === "state" ? children.map(migrateStatus) : children,
+      level + 1,
+    );
+    return level >= maxAttributeLevels
+      ? [field, ...next]
+      : [{ ...field, children: next }];
+  });
+}
 export const split = (v: string) =>
   v
     .split(/[,\n]/)
     .map((x) => x.trim())
     .filter(Boolean);
-export const key = (o: Obj) => o.name.trim().toLowerCase() || o.id;
+export const key = (o: Pick<Obj, "name" | "id">) =>
+  o.name.trim().toLowerCase() || o.id;
 export const example: Model = {
   title: "File management",
   sections: ["Workspace", "Content", "Sharing", "People", "Activity"],
@@ -123,6 +240,7 @@ for (const { parent, label, x, y, ...o } of Papa.parse<any>(csv, {
   o.views = o.views.replaceAll(", ", "\n");
   example.objects.push({
     ...o,
+    fields: starterFields(),
     x: +x,
     y: +y,
   });
@@ -142,6 +260,8 @@ export function download(m: Model) {
     ...m.objects.map((o) => ({
       ...o,
       scopes: JSON.stringify(o.scopes),
+      fields: JSON.stringify(o.fields),
+      localObjects: JSON.stringify(o.localObjects),
       kind: "object",
     })),
     ...m.links.map((l) => ({ ...l, kind: "link" })),
@@ -186,6 +306,10 @@ export function readCSV(s: string): Model {
       )
         ? r.accessBy
         : "Roles") as Obj["accessBy"],
+      fields: r.fields ? parseEntries(r.fields, true) : undefined,
+      localObjects: r.localObjects
+        ? parseEntries(r.localObjects, false)
+        : undefined,
       scopes: r.scopes ? JSON.parse(r.scopes) : undefined,
       section: r.section || "",
       icon: r.icon || "Box",
@@ -204,6 +328,8 @@ export function readCSV(s: string): Model {
       toCard: r.toCard,
       target: r.target,
       label: r.label || "",
+      localName: r.localName || undefined,
+      relationshipNotes: r.relationshipNotes || undefined,
       color: r.color,
       direction: r.direction,
       dashed: r.dashed === "true",
@@ -275,6 +401,12 @@ example.links.push(
 
 const originalPositions = example.objects;
 export function initialize(m: Model) {
+  m = {
+    ...m,
+    objects: m.objects.map((o) =>
+      o.fields ? { ...o, fields: limitFields(o.fields) } : o,
+    ),
+  };
   const original =
     !m.frames &&
     m.objects.length === originalPositions.length &&
@@ -290,3 +422,41 @@ export function initialize(m: Model) {
   return original ? layout(m) : restoreFrames(m);
 }
 Object.assign(example, layout(example));
+
+function parseEntries(json: string, nested: boolean) {
+  const entries: (Field & LocalObject)[] = JSON.parse(json);
+  const ids = new Set<string>();
+  function validate(rows: unknown) {
+    if (!Array.isArray(rows)) throw Error("Invalid object details");
+    for (const row of rows) {
+      if (
+        !row ||
+        typeof row.id !== "string" ||
+        !row.id ||
+        ids.has(row.id) ||
+        typeof row.name !== "string" ||
+        !row.name.trim() ||
+        (row.definition !== undefined && typeof row.definition !== "string")
+      )
+        throw Error("Invalid entry");
+      ids.add(row.id);
+      if (
+        row.preset !== undefined &&
+        !["metadata", "state"].includes(row.preset)
+      )
+        throw Error("Invalid starter group");
+      if (nested && row.children !== undefined) validate(row.children);
+      if (
+        nested &&
+        row.allowedValues !== undefined &&
+        (!Array.isArray(row.allowedValues) ||
+          row.allowedValues.some(
+            (v: unknown) => typeof v !== "string" || !v.trim(),
+          ))
+      )
+        throw Error("Invalid allowed values");
+    }
+  }
+  validate(entries);
+  return entries;
+}

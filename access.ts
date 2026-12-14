@@ -90,10 +90,10 @@ export function setGrant(
 
 export const modeNames = {
   Roles: "Roles",
-  Attributes: "Attributes",
-  "All roles": "All roles + attributes",
-  "Selected roles": "Selected roles + attributes",
-  Both: "Roles or attributes",
+  Attributes: "Access levels",
+  "All roles": "All roles + access levels",
+  "Selected roles": "Selected roles + access levels",
+  Both: "Roles or access levels",
 };
 
 export function gated(o: Obj) {

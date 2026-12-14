@@ -1,4 +1,5 @@
 import { ports } from "./routing";
+import { rememberViewport } from "../workspace";
 import { TraceContext, edgeTypes, buildWires, routeWires } from "./Wires";
 import { draftObject, nextNumber } from "../records";
 import { CardSections } from "./CardSections";
@@ -232,6 +233,7 @@ function Board(c: Context) {
   }>();
   const {
     cards: objs,
+    uniqueCards,
     frames: displayFrames,
     frameBases,
     savedY,
@@ -245,15 +247,17 @@ function Board(c: Context) {
       if (!first.has(name)) first.set(name, o);
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
+    const uniqueCards = [...first.values()];
     const ids = new Map(m.objects.map((o) => [o.id, first.get(key(o))?.id]));
     return {
       ...expandedLayout(
-        separate([...first.values()], m.frames, compact),
+        separate(uniqueCards, m.frames, compact),
         m.frames,
         compact,
         heights,
       ),
       counts,
+      uniqueCards,
       resolve: (id: string) => ids.get(id),
     };
   }, [visible, m.objects, m.frames, compact, heights]);
@@ -469,6 +473,14 @@ function Board(c: Context) {
   useEffect(() => {
     if (!focus || focus.inTable || !rf.viewportInitialized) return;
     c.center(undefined);
+    if (focus.fitSections) {
+      const sections = new Set(focus.fitSections);
+      fit(
+        displayFrames.filter((f) => sections.has(f.name)),
+        objs.filter((o) => sections.has(o.section)),
+      );
+      return;
+    }
     if (focus.frame) {
       const frame = displayFrames.find((f) => f.name === focus.id);
       if (frame)
@@ -487,9 +499,18 @@ function Board(c: Context) {
         );
         return;
       }
-      const o = objs.find((o) => o.id === resolve(focus.id));
+      // Center at the destination zoom, including rows hidden at compact zoom.
+      const full = compact
+        ? expandedLayout(
+            separate(uniqueCards, m.frames, false),
+            m.frames,
+            false,
+            heights,
+          ).cards
+        : objs;
+      const o = full.find((o) => o.id === resolve(focus.id));
       if (o)
-        rf.setCenter(o.x + cardWidth / 2, o.y + cardHeight(o, compact) / 2, {
+        rf.setCenter(o.x + cardWidth / 2, o.y + cardHeight(o, false) / 2, {
           zoom: 1,
           duration: 300,
         });
@@ -622,6 +643,10 @@ function Board(c: Context) {
           onMove={(_, v) => {
             c.session.viewport = v;
             c.session.narrow = innerWidth < 680;
+          }}
+          onMoveEnd={(_, v) => {
+            if (!c.filter && !c.query && !c.guide)
+              rememberViewport(c.projectId, v);
           }}
           defaultViewport={
             restore.current ?? {

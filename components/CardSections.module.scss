@@ -18,7 +18,8 @@
   overflow: hidden;
   .section {
     border-top: 1px solid #eeeff4;
-    &:nth-last-child(-n + 2) {
+    &[data-group="attributes"],
+    &[data-group="roles"] {
       background: #fafafe;
     }
   }
@@ -112,11 +113,12 @@
       position: relative;
     }
     &[data-dragging="true"] {
-      li[data-moving="true"] {
+      > li[data-moving="true"] {
         z-index: 2;
         background: $wash;
         box-shadow: 0 2px 7px #35246930;
-        .grip {
+        > .grip,
+        > .row > .grip {
           cursor: grabbing;
           opacity: 1;
           color: $accent;
@@ -126,11 +128,57 @@
         }
       }
       @media (prefers-reduced-motion: no-preference) {
-        li[data-moving="false"] {
+        > li[data-moving="false"] {
           transition: transform 130ms ease-out;
         }
       }
     }
+  }
+  [data-group="fields"] {
+    .row {
+      position: relative;
+    }
+    .rows {
+      max-height: calc(8 * var(--card-row-height));
+    }
+    .rows .rows {
+      margin-left: $lg;
+      max-height: none;
+      overflow: visible;
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto $gutter;
+        height: 1px;
+        background: $line;
+      }
+    }
+    .toggle {
+      position: absolute;
+      z-index: 1;
+      inset: 0 auto 0 $gutter;
+      width: $icon-size + $gap;
+      padding: 0;
+      color: $muted;
+      svg {
+        width: $icon-size;
+        height: $icon-size;
+      }
+      &[aria-expanded="true"] svg {
+        transform: rotate(90deg);
+      }
+    }
+    button.cell {
+      justify-content: flex-start;
+    }
+    .editing input {
+      min-width: 0;
+      width: 100%;
+    }
+  }
+  [data-group="attributes"] .rows,
+  [data-group="roles"] .rows {
+    max-height: calc(4 * var(--card-row-height));
   }
   [data-group="actions"] .rows {
     // Show the five starter actions and a few object-specific rows together.
@@ -180,7 +228,7 @@
     > small {
       flex: none;
     }
-    &:has(+ .more) {
+    &:has(~ [data-request-removal]) {
       padding-right: $xs;
     }
   }
@@ -290,7 +338,7 @@
     font-size: 11px;
     color: $muted;
     font-weight: 480;
-    padding: $xs $lg $xs $xs;
+    padding: $xs 2px $xs $xs;
     flex: none;
   }
   .grip,
@@ -306,7 +354,7 @@
     }
   }
   .rows[data-dragging="false"]
-    li:is(:hover, :focus-within):not(:has(.editing)) {
+    .row:is(:hover, :focus-within):not(:has(.editing)) {
     background: $wash;
     .grip,
     .more {
@@ -324,7 +372,7 @@
     cursor: grab;
     touch-action: none;
   }
-  li:has(.editing) .grip {
+  .row:has(.editing) .grip {
     display: none;
   }
   .more {
