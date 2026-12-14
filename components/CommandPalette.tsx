@@ -473,7 +473,7 @@ export function CommandPalette({
       )}
       <footer>
         <span>
-          {pickPath ? "Isolate path" : draft ? "In this draft" : c.m.title}
+          {pickPath ? "Isolate path" : draft ? "In this model" : c.m.title}
         </span>
         <kbd>↑</kbd>
         <kbd>↓</kbd> Navigate <kbd>↵</kbd> {draft ? "Open" : "Select"}

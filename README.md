@@ -45,7 +45,7 @@ When publishing a revised guide, increment `version` in `components/Guide.tsx`. 
 
 ## Working with the map
 
-- Press **⌘ + /** on Mac or **Ctrl + /** elsewhere, or click the magnifying glass in the toolbar. Search for an object, section or relationship. Use **↑** and **↓** to move, **Enter** to open and **Esc** to close. Try typing **Add relationship**, **Actions** or **Keyboard shortcuts**. Inside the expanded editor, the same shortcut searches the draft and follows the chosen record in the breadcrumb trail.
+- Press **⌘ + /** on Mac or **Ctrl + /** elsewhere, or click the magnifying glass in the toolbar. Search for an object, section or relationship. Use **↑** and **↓** to move, **Enter** to open and **Esc** to close. Try typing **Add relationship**, **Actions** or **Keyboard shortcuts**. Inside the expanded editor, the same shortcut searches the current model and follows the chosen record in the breadcrumb trail.
 - Double-click a section heading on the canvas or in the sidebar to rename it. Sidebar objects support the same gesture. With a sidebar row focused, press **F2** or **Enter** to edit. Press **Enter** to save, **Esc** to cancel or **Space** to activate the row.
 - Drag a sidebar section heading or use **Alt + ↑ / ↓** to reorder sections in the sidebar and Sections table. Existing canvas positions stay put. Drag a row onto another section to move its object, or between rows for manual ordering.
 - Hold **⌘** or **Ctrl** and drag from one object to another to create a relationship. Use any combination of sidebar rows and canvas cards. Press **Esc** during a drag to cancel.
@@ -65,11 +65,11 @@ Click a card or line to trace its path. Use **Alt + ←** to go back or **Shift 
 
 ## Creating and expanding records
 
-**Add object** starts a draft. Give it a name and choose **Create object** to save. **Cancel** discards the draft, including any objects and relationships created within it. For quick entry, double-click empty canvas space and press Enter to accept the name or Escape to discard it.
+**Add object** starts saving locally once you give the object a name. Choose **Done** to finish. For quick entry, double-click empty canvas space and press Enter to accept the name or Escape to discard it.
 
-Click **Expand details** in the inspector, press **E** with a record selected, or use the expand icon on a card or object row. The inspector saves edits immediately. The expanded editor keeps changes together until **Save changes** or **Command/Ctrl+Enter**. One Undo reverses the entire save.
+Click **Expand details** in the inspector, press **E** with a record selected, or use the expand icon on a card or object row. The inspector saves edits immediately. The expanded editor also saves as you work. Choose **Done**, press **Command/Ctrl+Enter**, or close the editor to return to the model. While the editor is open, **Undo** and **Redo** step through individual edits, including changes to linked records. Use **⌘/Ctrl+Z** and **⌘/Ctrl+Shift+Z** outside text entry. After you close the editor, one Undo reverses the entire session.
 
-- Use **Link or create** to connect another object. Follow a sentence to open the other object, or click its pencil to edit the relationship. Hover over a breadcrumb arrow or focus it with **Tab** to see the relationship label. Select a breadcrumb to return to that step. **Alt+←** goes back one step and **…** reveals earlier steps on narrow screens.
+- Use **Link or create** to connect another object. Follow a sentence to open the other object, or click its pencil to edit the relationship. Hover over a breadcrumb arrow or focus it with **Tab** to see the full relationship in source-to-target order, such as **Workspace stores File**. Select a breadcrumb to return to that step. **Alt+←** goes back one step and **…** reveals earlier steps on narrow screens.
 - **Previous** and **Next** or **Alt+↑ / ↓** browse peers. From a table, they follow the visible row order, including filters and collapsed groups.
 
 ## Card sections
@@ -80,7 +80,7 @@ The card order is **Attributes**, **Actions**, **Views**, **Access**, **Roles**,
 - Use **+** to add an attribute and **… → Add sub-attribute** to nest fields up to three levels. For example, **Address → Street** can contain **Street name**, **Street number** and **Unit number**. Press **Enter** for another entry at the same level. Drag a parent to move its whole group, or drag a field to reorder it among siblings. When you open an older model, entries below the third level move up to that level in reading order.
 - Choose **… → Allowed values** on a field to define its choices, one per line. For example, **Address use** might allow **Shipping** and **Mailing**. Click the value count to edit the list. Clear the list to return to a field without preset choices.
 - Use **Related Objects → +** to search by name. Choose an existing card, or use **Add without a card** for a new name. **No card** results show which objects already use that name. Select a result or press **Enter** on an exact match to reuse it. Renames and definition edits apply everywhere it's used. Removing it from one card keeps the other uses.
-- Choose **… → Create card** to give a shared entry one card and connect every use. **Link existing card** connects the uses to a card you already have. In **New object**, choose **Link to this card** on a suggestion to bring its relationships into the draft.
+- Choose **… → Create card** to give a shared entry one card and connect every use. **Link existing card** connects the uses to a card you already have. In **New object**, choose **Link to this card** on a suggestion to bring its relationships into the model.
 - Use **Group with others** to connect different names to the same card. For example, Shipping address and Mailing address can both link to Address and keep their local names.
 - Select a row and press **Delete** or **Backspace**, or use its **…** menu. Confirm removal or press **Escape** to cancel. Removing a link keeps both objects. Removing a role or access level here affects only the current object. Undo restores the change.
 

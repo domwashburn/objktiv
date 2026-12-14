@@ -366,7 +366,7 @@ try {
   await button("Create card and link “Shared after import”", editor).click();
   await expect(button("Open Shared after import", editor)).toBeVisible();
   await button("Close editor", editor).click();
-  await button("Discard", editor).click();
+  await undo();
   await button("Attributes").click();
   await expect(button("Discard test")).toHaveCount(0);
   await expect(button("Shared after import")).toBeVisible();
@@ -381,7 +381,7 @@ try {
   await expect(create.getByLabel("Name", { exact: true })).toHaveValue(
     "Shared after import",
   );
-  await button("Create object", create).click();
+  await button("Done", create).click();
   model = await save();
   const newId = model.objects.find((x) => x.name === "Shared after import").id;
   assert.equal(model.links.filter((x) => x.target === newId).length, 2);

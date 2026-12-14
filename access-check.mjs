@@ -191,7 +191,7 @@ try {
   await button("Add object").first().click();
   assert.equal(await input("Access by").inputValue(), "Attributes");
   await input("Name", dialog).fill("Document");
-  await dialog.getByRole("button", { name: "Create object" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
   await button("Edit access level permissions").click();
   await button("Preview access").click();
   await input("Has Owner").check();

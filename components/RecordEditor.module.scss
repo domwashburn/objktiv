@@ -137,6 +137,16 @@
       max-height: min(100dvh - 86px, 840px);
     }
   }
+  .top .identity {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-left: 12px;
+    border-left: 1px solid $line;
+    font-weight: 580;
+    color: $ink;
+    min-width: 0;
+  }
   .trail .crumb {
     display: flex;
     align-items: center;
@@ -146,6 +156,9 @@
     border-radius: 7px;
     gap: 7px;
     font-size: 13px;
+  }
+  .top .identity,
+  .trail .crumb {
     .mark {
       width: 21px;
       height: 21px;
@@ -211,6 +224,7 @@
       gap: 8px;
     }
     strong {
+      flex: none;
       font-size: 13px;
       font-weight: 565;
       white-space: nowrap;
@@ -239,6 +253,20 @@
       font-size: 13px;
       font-weight: 550;
     }
+    .history {
+      display: flex;
+      gap: 2px;
+      padding-right: 10px;
+      border-right: 1px solid $line;
+      button {
+        padding: 7px;
+        color: $muted;
+        &:enabled:hover {
+          background: $wash;
+          color: $accent;
+        }
+      }
+    }
     .save {
       color: white;
       background: $accent;
@@ -253,11 +281,10 @@
     }
   }
   .content {
-    overflow: auto;
-    overscroll-behavior: contain;
+    overflow: clip;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 280px;
-    grid-auto-rows: max-content;
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
   .body,
@@ -270,10 +297,19 @@
     flex-direction: column;
     min-width: 0;
   }
+  .body,
+  .properties {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    > * {
+      flex-shrink: 0;
+    }
+  }
   .body {
     padding: 24px 30px 28px;
     gap: 19px;
-    min-height: min-content;
   }
   .properties {
     padding: 27px 24px;
@@ -285,7 +321,6 @@
     }
   }
   label,
-  .legend,
   .colors > strong,
   .readers > span {
     font-weight: 570;
@@ -305,14 +340,12 @@
     font-size: 12px;
     color: #50516a;
   }
-  label span,
-  .legend {
+  label span {
     display: flex;
     align-items: center;
     gap: 7px;
   }
-  label svg,
-  .legend svg {
+  label svg {
     width: 15px;
     height: 15px;
     color: $muted;
@@ -344,8 +377,10 @@
   }
   textarea {
     field-sizing: content;
-    max-height: 190px;
-    resize: vertical;
+    @supports (field-sizing: content) {
+      overflow: hidden;
+      resize: none;
+    }
     min-height: 64px;
     font-size: 14px;
     line-height: 1.5;
@@ -459,8 +494,6 @@
     margin-top: -10px;
   }
   .suggestions {
-    max-height: 142px;
-    overflow: auto;
     margin-top: -10px;
     button {
       width: 100%;
@@ -490,42 +523,15 @@
       }
     }
   }
-  .pair,
   .endpoints {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 16px;
   }
-  .pair textarea {
-    flex: 1;
-  }
-  .related {
-    padding: 8px;
-    gap: 6px;
-  }
-  .legend {
-    margin-bottom: 2px;
-    small {
-      color: $muted;
-      font-size: 12px;
-      font-weight: 480;
-    }
-    button {
-      margin-left: auto;
-      font-size: 12px;
-      font-weight: 560;
-      color: $accent;
-      gap: 4px;
-      svg {
-        color: inherit;
-      }
-      &:hover {
-        background: $wash;
-      }
-    }
+  textarea.definition {
+    min-height: 40px;
   }
   .link,
-  .empty,
   .connect,
   .example,
   .endpoint > button {
@@ -535,10 +541,14 @@
     border-radius: 8px;
   }
   .link {
-    padding: 3px 6px 3px 4px;
+    border: 0;
+    + .link {
+      border-top: 1px solid $line;
+    }
+    border-radius: 0;
+    padding: 4px 0;
     gap: 2px;
     &:hover {
-      border-color: #d1ccf6;
       background: #fbfaff;
     }
     > button {
@@ -558,7 +568,7 @@
       min-width: 0;
       text-align: left;
       gap: 10px;
-      padding: 4px 7px;
+      padding: 4px 0;
       &:hover {
         background: $wash;
       }
@@ -576,14 +586,8 @@
       }
     }
   }
-  .empty {
-    justify-content: center;
-    color: $muted;
-    border-style: dashed;
-    padding: 13px;
-    white-space: normal;
-  }
   .connect {
+    margin: 8px;
     flex-direction: column;
     align-items: stretch;
     padding: 10px;
@@ -633,8 +637,6 @@
       font-weight: 570;
     }
     .options {
-      max-height: 160px;
-      overflow: auto;
       .shared {
         border-bottom: 1px solid $line;
         span {
@@ -654,25 +656,91 @@
       }
     }
   }
+  .settings {
+    padding: 0;
+    gap: 0;
+    > section {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 13px;
+      padding: 21px 22px;
+      + section {
+        border-top: 1px solid $line;
+      }
+    }
+    h3 {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 2px;
+      font-size: 13px;
+      font-weight: 640;
+      svg {
+        width: 16px;
+        height: 16px;
+        color: $muted;
+      }
+    }
+    label {
+      gap: 5px;
+    }
+    select,
+    input {
+      padding: 7px 9px;
+      background-color: white;
+    }
+    select {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23606478' stroke-width='1.6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      padding-right: 28px;
+      text-overflow: ellipsis;
+    }
+    .reference div button:first-child {
+      flex: 1;
+      justify-content: center;
+      border: 1px dashed #c6c8d9;
+      border-radius: 7px;
+      min-height: 40px;
+      background: white;
+      &:hover {
+        color: $accent;
+        border-color: $accent;
+      }
+    }
+  }
+  .readers div span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    background: #eceef5;
+    color: #39394d;
+    font-size: 12px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex: none;
+    }
+  }
   .readers div {
     display: flex;
     gap: 5px;
     flex-wrap: wrap;
-    span {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 12px;
-      line-height: 1.35;
+    button {
+      border: 1px solid $line;
+      background: white;
+      padding: 5px 7px;
+      white-space: normal;
       overflow-wrap: anywhere;
-      background: #edf0f6;
-      border-radius: 5px;
-      padding: 4px 7px;
-      b {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        flex: none;
+      &[aria-pressed="true"] {
+        background: $wash;
+        color: $accent;
+        border-color: #d6ccff;
       }
     }
   }
@@ -738,11 +806,18 @@
     }
     .content {
       display: block;
+      overflow: auto;
+      overscroll-behavior: contain;
     }
     .body,
     .properties {
+      overflow: visible;
       padding: 18px;
       gap: 14px;
+    }
+    .properties.settings {
+      padding: 0;
+      gap: 0;
     }
     .properties {
       border: 0;
@@ -754,6 +829,12 @@
       strong {
         font-size: 12px;
         gap: 4px;
+      }
+      .identity {
+        margin-left: 5px;
+        padding-left: 8px;
+        gap: 4px;
+        font-size: 12px;
       }
       .nav {
         gap: 0;
@@ -795,10 +876,6 @@
         margin-inline: auto;
       }
     }
-    .pair {
-      grid-template-columns: 1fr;
-      gap: 14px;
-    }
     .top strong > svg {
       display: none;
     }
@@ -824,10 +901,6 @@
     .body,
     .properties {
       padding: 15px;
-    }
-    .legend {
-      font-size: 12px;
-      gap: 4px;
     }
     .actions span {
       font-size: 11px;

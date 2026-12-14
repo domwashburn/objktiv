@@ -84,10 +84,10 @@ try {
   await path.waitFor({ state: "hidden" });
   assert.equal(await field.inputValue(), "Draft file");
   assert.ok(await field.evaluate((e) => e === document.activeElement));
-  await button("Cancel", editor).click();
-  assert.ok(await p.getByTitle("Undo", { exact: true }).isDisabled());
+  await button("Done", editor).click();
   await p.getByTitle("Close details").click();
   await p.getByTitle("Clear filters").click();
+  await p.getByTitle("Undo", { exact: true }).click();
   await press("Meta+Shift+i");
   const chooser = p.getByRole("combobox", { name: "Isolate path" });
   await chooser.fill("Member writes Comment");

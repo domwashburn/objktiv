@@ -24,12 +24,14 @@ type Choices = { field: Field; replace: (field: Field) => void };
 
 export function AttributeRows({
   fields,
+  preview,
   owner,
   save,
   editing,
   edit,
 }: {
   fields: Field[];
+  preview?: boolean;
   owner: string;
   save: Update;
   editing?: AttributeEdit;
@@ -155,6 +157,15 @@ export function AttributeRows({
           >
             {name}
           </button>
+          {preview && count > 0 && folded.has(id) && (
+            <button
+              className={s.preview}
+              aria-label={"Expand " + name}
+              onClick={() => expand(id, true)}
+            >
+              {field.children?.map((child) => child.name).join(", ")}
+            </button>
+          )}
           {valueCount > 0 && (
             <button
               className={s.scope}

@@ -1,3 +1,4 @@
+import { Items, Permissions } from "./RecordSections";
 import { Structure } from "./Structure";
 import {
   addRelated,
@@ -29,28 +30,40 @@ import {
   Ellipsis,
   ExternalLink,
   FileImage,
-  Focus,
-  Link2,
   PanelRight,
+  Undo2,
+  Redo2,
   Pencil,
   Plus,
   Search,
   Tags,
   Waypoints,
   X,
-  Zap,
-  PanelsTopLeft,
+  SlidersHorizontal,
+  ShieldCheck,
+  Paperclip,
 } from "lucide-react";
 import type { Context } from "../main";
+import { CommandPalette, isPaletteShortcut } from "./CommandPalette";
 import {
-  CommandPalette,
-  isPaletteShortcut,
-  paletteShortcut,
-} from "./CommandPalette";
-import { colors, icons, key, type Link, type Model, type Obj } from "../model";
+  colors,
+  icons,
+  key,
+  uid,
+  type Link,
+  type Model,
+  type Obj,
+} from "../model";
+import { normalize } from "../modeling";
 import { commitRecords, draftRecord, type RecordRequest } from "../records";
-import { enabled, grants, modeNames, principals } from "../access";
-import { isPathShortcut, pathShortcut } from "./path";
+import {
+  actionAccess,
+  enabled,
+  modeNames,
+  permissionsFor,
+  principals,
+} from "../access";
+import { isPathShortcut } from "./path";
 import s from "./RecordEditor.module.scss";
 
 type EditorProps = { c: Context; request: RecordRequest };
@@ -125,7 +138,7 @@ function TrailSeparator({ label }: { label?: string }) {
       </span>
       {open && (
         <span ref={tip} role="tooltip" id={id} className={s.relationshipTip}>
-          {label.trim() || "Unlabeled relationship"}
+          {label}
         </span>
       )}
     </span>
@@ -337,8 +350,8 @@ function Connect({
     );
     close();
   }
-  function reuse(entry: SharedEntry) {
-    const next = addRelated(model, o, entry.entry);
+  function reuse(entry: SharedEntry["entry"]) {
+    const next = addRelated(model, o, entry);
     if (next !== model) {
       change(next);
       close();
@@ -347,6 +360,7 @@ function Connect({
   return (
     <div
       className={s.connect}
+      data-local-input
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -360,7 +374,7 @@ function Connect({
           e.preventDefault();
           if (exactShared.length) {
             if (!exact && exactShared.length === 1 && canReuse)
-              reuse(exactShared[0]);
+              reuse(exactShared[0].entry);
           } else if (exactCards.length === 1 && exactCards[0].id !== o.id)
             link(exactCards[0]);
           else if (name && !exact) link();
@@ -395,10 +409,20 @@ function Connect({
         />
       </div>
       {name && !exact && !exactShared.length && (
-        <button className={s.createLink} onClick={() => link()}>
-          <Plus />
-          Create and link “{name}”
-        </button>
+        <>
+          <button className={s.createLink} onClick={() => link()}>
+            <Plus />
+            Create and link “{name}”
+          </button>
+          {canReuse && (
+            <button
+              className={s.createLink}
+              onClick={() => reuse({ id: uid(), name })}
+            >
+              <Box /> Add without a card
+            </button>
+          )}
+        </>
       )}
       <div className={s.options}>
         {shared.map((match) => {
@@ -406,7 +430,7 @@ function Connect({
           const used = owners.some((x) => x.id === o.id);
           return (
             <div key={entry.id} className={s.shared}>
-              <button disabled={!canReuse || used} onClick={() => reuse(match)}>
+              <button disabled={!canReuse || used} onClick={() => reuse(entry)}>
                 <Box />
                 <span>
                   {entry.name}
@@ -445,39 +469,17 @@ function Connect({
   );
 }
 
-function Related({ o, model, change, go, color }: Details & { o: Obj }) {
-  const [adding, toggle] = useState(false);
-  const links = model.links.filter(
-    (l) => l.source === o.id || l.target === o.id,
-  );
+function Related({
+  o,
+  model,
+  change,
+  go,
+  color,
+  links,
+}: Details & { o: Obj; links: Link[] }) {
+  if (!links.length) return null;
   return (
-    <section data-group="linked" data-rows className={s.related}>
-      <div className={s.legend}>
-        <Waypoints />
-        Relationships <small>{links.length}</small>
-        <button aria-expanded={adding} onClick={() => toggle(!adding)}>
-          {adding ? (
-            <>
-              <X />
-              Close
-            </>
-          ) : (
-            <>
-              <Plus />
-              Link or create
-            </>
-          )}
-        </button>
-      </div>
-      {adding && (
-        <Connect {...{ o, model, change, color }} close={() => toggle(false)} />
-      )}
-      {!adding && !links.length && (
-        <button className={s.empty} onClick={() => toggle(true)}>
-          <Link2 />
-          Connect another object
-        </button>
-      )}
+    <section data-rows className={s.related}>
       {links.map((l) => {
         const outgoing = l.source === o.id;
         const other = model.objects.find(
@@ -651,10 +653,14 @@ function ObjectFields({
   const dup = model.objects.some((x) => x.id !== o.id && key(x) === key(o));
   const t = model.tables!;
   const { attributes, roles } = principals(t, o);
-  const readers = [
-    ...attributes.filter((a) => grants(a, o.id, "Read")),
-    ...roles.filter((r) => r.grants[o.id]?.includes("R")),
-  ];
+  const readers = [...attributes, ...roles].filter((x) =>
+    permissionsFor(x, o.id).includes("Read"),
+  );
+  const assigned = new Set(
+    t.actions
+      .filter((a) => a.object === o.id)
+      .flatMap((a) => actionAccess(t, o, a).selected),
+  );
   return (
     <>
       <div className={s.body}>
@@ -681,47 +687,28 @@ function ObjectFields({
           Definition
           <textarea
             aria-label="Definition"
-            rows={3}
+            className={s.definition}
+            rows={2}
             value={o.definition}
             placeholder="What is this object?"
             onChange={(e) => patch({ definition: e.target.value })}
           />
         </label>
-        <div className={s.pair}>
-          <label>
-            <span>
-              <Zap />
-              Actions
-            </span>
-            <textarea
-              aria-label="Actions"
-              rows={3}
-              placeholder="Create, edit, share"
-              value={o.actions}
-              onChange={(e) => patch({ actions: e.target.value })}
-            />
-          </label>
-          <label>
-            <span>
-              <PanelsTopLeft />
-              Views
-            </span>
-            <textarea
-              aria-label="Views"
-              rows={3}
-              placeholder="One view per line"
-              value={o.views}
-              onChange={(e) => patch({ views: e.target.value })}
-            />
-          </label>
-        </div>
         <Structure
           key={o.id}
           o={o}
           {...details}
           draft
-          linkedEditor={<Related o={o} {...details} />}
-        />
+          linkedEditor={{
+            connect: (close) => <Connect o={o} {...details} close={close} />,
+            rows: (links) => <Related o={o} {...details} links={links} />,
+          }}
+        >
+          <Items {...{ model, o, change }} group="actions" />
+          <Items {...{ model, o, change }} group="views" />
+          <Permissions {...{ model, o, change, assigned }} group="attributes" />
+          <Permissions {...{ model, o, change, assigned }} group="roles" />
+        </Structure>
         <label>
           Notes
           <textarea
@@ -759,107 +746,120 @@ function ObjectFields({
             </label>
           ))}
       </div>
-      <div className={s.properties}>
-        <label>
-          Section
-          <select
-            aria-label="Section"
-            value={o.section}
-            onChange={(e) => patch({ section: e.target.value })}
-          >
-            <option value="">Unassigned</option>
-            {model.sections.map((section) => (
-              <option key={section}>{section}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Access by
-          <select
-            aria-label="Access by"
-            value={o.accessBy ?? "Roles"}
-            onChange={(e) =>
-              patch({ accessBy: e.target.value as Obj["accessBy"] })
-            }
-          >
-            {Object.entries(modeNames).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {o.accessBy === "Selected roles" && (
-          <div className={s.readers}>
-            <span>Eligible roles</span>
-            <div>
-              {t.roles.map((r) => (
-                <button
-                  key={r.id}
-                  aria-pressed={!!o.scopes?.eligible?.includes(r.id)}
-                  onClick={() => {
-                    const ids = o.scopes?.eligible ?? [];
-                    patch({
-                      scopes: {
-                        ...o.scopes,
-                        eligible: ids.includes(r.id)
-                          ? ids.filter((x) => x !== r.id)
-                          : [...ids, r.id],
-                      },
-                    });
-                  }}
-                >
-                  {o.scopes?.eligible?.includes(r.id) && <Check />}
-                  {r.name}
-                </button>
-              ))}
-            </div>
-            {!o.scopes?.eligible?.length && (
-              <small>No role qualifies yet.</small>
-            )}
-          </div>
-        )}
-        {enabled(o, "attributes") ? (
-          <div className={s.readers}>
-            <span>Can read</span>
-            <div>
-              {readers.map((a) => (
-                <span key={a.id}>
-                  <b style={{ background: a.color }} />
-                  {a.name}
-                </span>
-              ))}
-              {!readers.length && <small>No access levels</small>}
-            </div>
-          </div>
-        ) : (
+      <div className={s.properties + " " + s.settings}>
+        <section>
+          <h3>
+            <SlidersHorizontal /> Object details
+          </h3>
           <label>
-            Access label
+            Section
+            <select
+              aria-label="Section"
+              value={o.section}
+              onChange={(e) => patch({ section: e.target.value })}
+            >
+              <option value="">Unassigned</option>
+              {model.sections.map((section) => (
+                <option key={section}>{section}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Plural name
             <input
-              value={o.access}
-              onChange={(e) => patch({ access: e.target.value })}
+              value={o.plural ?? ""}
+              placeholder="Add a plural name"
+              onChange={(e) => patch({ plural: e.target.value })}
             />
           </label>
-        )}
-        <hr />
-        <label>
-          Plural
-          <input
-            value={o.plural ?? ""}
-            placeholder="Plural name"
-            onChange={(e) => patch({ plural: e.target.value })}
-          />
-        </label>
-        <label>
-          Aliases
-          <input
-            value={o.aliases ?? ""}
-            placeholder="Other names"
-            onChange={(e) => patch({ aliases: e.target.value })}
-          />
-        </label>
-        <hr />
-        <Reference o={o} patch={patch} />
+          <label>
+            Aliases
+            <input
+              value={o.aliases ?? ""}
+              placeholder="Other names"
+              onChange={(e) => patch({ aliases: e.target.value })}
+            />
+          </label>
+        </section>
+        <section>
+          <h3>
+            <ShieldCheck /> Access settings
+          </h3>
+          <label>
+            Access by
+            <select
+              aria-label="Access by"
+              value={o.accessBy ?? "Roles"}
+              onChange={(e) =>
+                patch({ accessBy: e.target.value as Obj["accessBy"] })
+              }
+            >
+              {Object.entries(modeNames).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {o.accessBy === "Selected roles" && (
+            <div className={s.readers}>
+              <span>Eligible roles</span>
+              <div>
+                {t.roles.map((r) => (
+                  <button
+                    key={r.id}
+                    aria-pressed={!!o.scopes?.eligible?.includes(r.id)}
+                    onClick={() => {
+                      const ids = o.scopes?.eligible ?? [];
+                      patch({
+                        scopes: {
+                          ...o.scopes,
+                          eligible: ids.includes(r.id)
+                            ? ids.filter((x) => x !== r.id)
+                            : [...ids, r.id],
+                        },
+                      });
+                    }}
+                  >
+                    {o.scopes?.eligible?.includes(r.id) && <Check />}
+                    {r.name}
+                  </button>
+                ))}
+              </div>
+              {!o.scopes?.eligible?.length && (
+                <small>No role qualifies yet.</small>
+              )}
+            </div>
+          )}
+          {enabled(o, "attributes") ? (
+            <div className={s.readers}>
+              <span>Can read</span>
+              <div>
+                {readers.map((x) => (
+                  <span key={x.id}>
+                    <i style={{ background: x.color }} />
+                    {x.name}
+                  </span>
+                ))}
+                {!readers.length && <small>No read permissions</small>}
+              </div>
+            </div>
+          ) : (
+            <label>
+              Access label
+              <input
+                value={o.access}
+                onChange={(e) => patch({ access: e.target.value })}
+              />
+            </label>
+          )}
+        </section>
+        <section>
+          <h3>
+            <Paperclip /> References
+          </h3>
+          <Reference o={o} patch={patch} />
+        </section>
       </div>
     </>
   );
@@ -1004,14 +1004,28 @@ function RelationshipFields({
   );
 }
 
+type RecordTrailStep = { id: string; via?: string };
+type RecordState = { model: Model; saved?: Model };
+type RecordEdit = {
+  before: RecordState;
+  after: RecordState;
+  trail: RecordTrailStep[];
+};
+
 export function RecordEditor({ c, request }: EditorProps) {
   const panel = useRef<HTMLDialogElement>(null);
   const [initial] = useState(() => draftRecord(c.m, request));
-  const [model, change] = useState(initial.model);
-  const [trail, visit] = useState<{ id: string; via?: string }[]>([
-    { id: initial.id },
-  ]);
-  const positions = useRef(new Map<string, { top: number; via: string }>());
+  const [model, setModel] = useState(initial.model);
+  const [trail, visit] = useState<RecordTrailStep[]>([{ id: initial.id }]);
+  const history = useRef({
+    present: { model: initial.model } as RecordState,
+    past: [] as RecordEdit[],
+    future: [] as RecordEdit[],
+  });
+  const typing = useRef<EventTarget | null>(null);
+  const positions = useRef(
+    new Map<string, { offsets: number[]; via: string }>(),
+  );
   const [confirm, ask] = useState(false);
   const [searching, openSearch] = useState(false);
   const records = useMemo(
@@ -1033,9 +1047,6 @@ export function RecordEditor({ c, request }: EditorProps) {
   const index = order.indexOf(id);
   const dirty = model !== initial.model;
   const invalid = !!object && !object.name.trim();
-  const pending = creating || dirty;
-  const original = useMemo(() => new Set(c.m.objects), [c.m.objects]);
-  const changed = model.objects.filter((o) => !original.has(o)).length;
   const title = object
     ? creating && id === initial.id
       ? "New object"
@@ -1048,13 +1059,18 @@ export function RecordEditor({ c, request }: EditorProps) {
       return;
     }
     if (!to || to === id) return;
+    typing.current = null;
     const ancestor = path.findIndex((step) => step.id === to);
     if (ancestor >= 0) visit(path.slice(0, ancestor + 1));
     else {
       if (!sibling) {
         const content =
           panel.current!.querySelector<HTMLElement>("[data-scroll]")!;
-        positions.current.set(id, { top: content.scrollTop, via: to });
+        // The stacked layout scrolls the wrapper, desktop scrolls each column.
+        positions.current.set(id, {
+          offsets: [content, ...content.children].map((el) => el.scrollTop),
+          via: to,
+        });
       }
       positions.current.delete(to);
       visit([...(sibling ? path.slice(0, -1) : path), { id: to, via }]);
@@ -1067,35 +1083,91 @@ export function RecordEditor({ c, request }: EditorProps) {
       objects: m.objects.map((o) => (o.id === id ? { ...o, ...v } : o)),
     }));
   }
-  function save(inPanel = false) {
-    if (invalid) return;
-    let next = model;
-    if (pending) {
-      const clean = {
-        ...model,
-        objects: model.objects.map((o) =>
-          original.has(o) ? o : { ...o, name: o.name.trim() },
-        ),
-      };
-      next = commitRecords(
+  const lastValid = c.recordSnapshot ?? c.m;
+  const unnamed =
+    invalid && !lastValid.objects.some((o) => o.id === id && o.name.trim());
+  function snapshot(draft: Model) {
+    const previous = history.current.present.saved ?? c.m;
+    const clean = {
+      ...draft,
+      objects: draft.objects.map((o) => {
+        const name =
+          o.name.trim() ||
+          previous.objects.find((old) => old.id === o.id)?.name;
+        return name && name !== o.name ? { ...o, name } : o;
+      }),
+    };
+    if (
+      creating &&
+      !clean.objects.find((o) => o.id === initial.id)?.name.trim()
+    )
+      return undefined;
+    return normalize(
+      commitRecords(
         c.m,
         clean,
         initial.model.objects.find((o) => o.id === initial.id),
         request,
-      );
+      ),
+    );
+  }
+
+  // Keep the exact persisted snapshot alongside the editable values. Undoing
+  // the first edit restores the original project, even for a new object.
+  function apply(state: RecordState) {
+    history.current.present = state;
+    setModel(state.model);
+    c.setRecordSnapshot(state.saved);
+  }
+  function change(next: Model | ((model: Model) => Model)) {
+    const { present: before, past, future } = history.current;
+    const draft = typeof next === "function" ? next(before.model) : next;
+    if (draft === before.model) return;
+    const after = { model: draft, saved: snapshot(draft) };
+    const field = panel.current?.ownerDocument.activeElement;
+    const text = field?.matches("textarea, input[type=url], input:not([type])")
+      ? field
+      : null;
+    const last = past[past.length - 1];
+    if (text && typing.current === text && last && !future.length) {
+      last.after = after;
+    } else {
+      past.push({ before, after, trail });
+      if (past.length > 80) past.shift();
+    }
+    typing.current = text;
+    future.length = 0;
+    apply(after);
+  }
+  function step(redo: boolean) {
+    const { past, future } = history.current;
+    const edit = (redo ? future : past).pop();
+    if (!edit) return;
+    (redo ? past : future).push(edit);
+    typing.current = null;
+    visit(edit.trail);
+    apply(redo ? edit.after : edit.before);
+  }
+
+  function close(inPanel = false) {
+    if (unnamed && dirty) {
+      ask(true);
+      return;
     }
     const reveal = inPanel
       ? id
-      : creating
+      : creating && dirty
         ? initial.id
-        : c.selected
+        : dirty && c.selected
           ? id
           : undefined;
-    c.finishRecord(next, reveal);
+    c.finishRecord(reveal);
   }
-  function close() {
-    if (dirty) ask(true);
-    else c.finishRecord();
+  function done() {
+    if (invalid) return;
+    // A duplicate can be accepted without changing its prefilled name.
+    if (creating && !dirty) c.finishRecord(initial.id, snapshot(model));
+    else close();
   }
   useLayoutEffect(() => {
     const dialog = panel.current!;
@@ -1111,7 +1183,9 @@ export function RecordEditor({ c, request }: EditorProps) {
         content.querySelectorAll<HTMLElement>("[data-open]"),
       ).find((el) => el.dataset.open === position.via);
       if (opener) {
-        content.scrollTop = position.top;
+        [content, ...content.children].forEach((el, index) => {
+          el.scrollTop = position.offsets[index] ?? 0;
+        });
         opener.focus({ preventScroll: true });
         opener.scrollIntoView({ block: "nearest" });
         return;
@@ -1121,6 +1195,25 @@ export function RecordEditor({ c, request }: EditorProps) {
     field.focus({ preventScroll: true });
     if (creating || !object) field.select();
     else field.setSelectionRange(0, 0);
+  }, [id]);
+
+  useLayoutEffect(() => {
+    // Removing a focused chip can leave keyboard events targeting the page.
+    if (document.activeElement === document.body)
+      panel.current?.focus({ preventScroll: true });
+  }, [model]);
+
+  const [showIdentity, setShowIdentity] = useState(false);
+  useLayoutEffect(() => {
+    setShowIdentity(false);
+    if (!object) return;
+    const root = panel.current!.querySelector<HTMLElement>("[data-scroll]")!;
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowIdentity(entry.intersectionRatio < 0.5),
+      { root, threshold: 0.5 },
+    );
+    observer.observe(root.querySelector("[data-title]")!);
+    return () => observer.disconnect();
   }, [id]);
 
   function keys(e: KeyboardEvent<HTMLDialogElement>) {
@@ -1134,9 +1227,26 @@ export function RecordEditor({ c, request }: EditorProps) {
     if (e.key === "Escape") {
       e.preventDefault();
       if (confirm) ask(false);
-      else if (creating && changed === 1) c.finishRecord();
       else close();
     } else if (!confirm) {
+      const key = e.key.toLowerCase();
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        (key === "z" || (e.ctrlKey && key === "y"))
+      ) {
+        // Preserve native undo while typing, including the link search inputs.
+        if (
+          e.target === typing.current ||
+          (e.target as HTMLElement).closest(
+            "[contenteditable=true], [data-local-input]",
+          )
+        )
+          return;
+        e.preventDefault();
+        step(key === "y" || e.shiftKey);
+        return;
+      }
       if (isPathShortcut(e.nativeEvent)) {
         e.preventDefault();
         if (!e.repeat) c.isolate({ id, draft: model });
@@ -1152,7 +1262,7 @@ export function RecordEditor({ c, request }: EditorProps) {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
-        save();
+        done();
       }
       if (
         canStep &&
@@ -1168,6 +1278,19 @@ export function RecordEditor({ c, request }: EditorProps) {
       }
     }
   }
+  function relationshipText(via?: string) {
+    const link = via && records.get(via);
+    if (!link || !("label" in link)) return;
+    const source = records.get(link.source);
+    const target = records.get(link.target);
+    if (!source || !("name" in source) || !target || !("name" in target))
+      return;
+    return [
+      source.name.trim() || "New object",
+      link.label.trim() || "→",
+      target.name.trim() || "New object",
+    ].join(" ");
+  }
   const details = { model, change, go, color: c.color };
   return (
     <>
@@ -1176,6 +1299,9 @@ export function RecordEditor({ c, request }: EditorProps) {
         ref={panel}
         aria-label={title}
         onKeyDown={keys}
+        onBlurCapture={() => {
+          typing.current = null;
+        }}
         onCancel={(e) => {
           e.preventDefault();
           close();
@@ -1186,16 +1312,10 @@ export function RecordEditor({ c, request }: EditorProps) {
       >
         {path.length > 1 && (
           <RecordTrail
-            steps={path.map(({ id, via }) => {
-              const relationship = via ? records.get(via) : undefined;
-              return {
-                record: records.get(id)!,
-                label:
-                  relationship && "label" in relationship
-                    ? relationship.label
-                    : undefined,
-              };
-            })}
+            steps={path.map(({ id, via }) => ({
+              record: records.get(id)!,
+              label: relationshipText(via),
+            }))}
             go={go}
             color={c.color}
             invalid={invalid}
@@ -1207,25 +1327,13 @@ export function RecordEditor({ c, request }: EditorProps) {
               {object ? <Box /> : <Waypoints />}
               {title}
             </strong>
+            {object && showIdentity && object.name.trim() && (
+              <span className={s.identity} title={object.name.trim()}>
+                <ObjectIcon o={object} color={c.color(object)} />
+                <span className={s.crumbName}>{object.name.trim()}</span>
+              </span>
+            )}
             <div className={s.nav}>
-              <button
-                title={"Isolate path (" + pathShortcut + ")"}
-                aria-label="Isolate path"
-                aria-keyshortcuts="Meta+Shift+I Control+Shift+I"
-                disabled={confirm}
-                onClick={() => c.isolate({ id, draft: model })}
-              >
-                <Focus />
-              </button>
-              <button
-                title={"Find a record (" + paletteShortcut + ")"}
-                aria-label="Find a record"
-                aria-keyshortcuts="Meta+/ Control+/"
-                disabled={invalid || confirm}
-                onClick={() => openSearch(true)}
-              >
-                <Search />
-              </button>
               {canStep && (
                 <>
                   <button
@@ -1250,16 +1358,14 @@ export function RecordEditor({ c, request }: EditorProps) {
               )}
               {!creating && (
                 <button
-                  title={
-                    dirty ? "Save and open in side panel" : "Open in side panel"
-                  }
+                  title="Open in side panel"
                   disabled={invalid}
-                  onClick={() => save(true)}
+                  onClick={() => close(true)}
                 >
                   <PanelRight />
                 </button>
               )}
-              <button title="Close editor" onClick={close}>
+              <button title="Close editor" onClick={() => close()}>
                 <X />
               </button>
             </div>
@@ -1278,7 +1384,7 @@ export function RecordEditor({ c, request }: EditorProps) {
           <footer className={s.actions}>
             {confirm ? (
               <>
-                <span role="alert">Discard unsaved changes?</span>
+                <span role="alert">Discard this unnamed object?</span>
                 <button onClick={() => ask(false)}>Keep editing</button>
                 <button className={s.discard} onClick={() => c.finishRecord()}>
                   Discard
@@ -1287,24 +1393,50 @@ export function RecordEditor({ c, request }: EditorProps) {
             ) : (
               <>
                 <span role="status">
-                  {invalid && dirty
-                    ? "Enter an object name"
-                    : dirty && changed > 1
-                      ? changed + " objects in this draft"
-                      : dirty
-                        ? "Unsaved changes"
-                        : ""}
+                  {unnamed ? (
+                    "Enter a name to start saving"
+                  ) : creating && !dirty ? (
+                    "Ready to duplicate"
+                  ) : (
+                    <>
+                      <span>
+                        {c.autosave.state === "conflict"
+                          ? "Save conflict — close to review"
+                          : c.status}
+                      </span>
+                      {invalid && " · Keeping the last name"}
+                    </>
+                  )}
                 </span>
-                <button onClick={() => c.finishRecord()}>
-                  {pending ? "Cancel" : "Close"}
-                </button>
-                <button
-                  className={s.save}
-                  disabled={!pending || invalid}
-                  onClick={() => save()}
+                {c.autosave.state === "failed" && (
+                  <button onClick={c.autosave.retry}>Retry save</button>
+                )}
+                <div
+                  className={s.history}
+                  role="group"
+                  aria-label="Editing history"
                 >
-                  {creating ? <Plus /> : <Check />}
-                  {creating ? "Create object" : "Save changes"}
+                  <button
+                    aria-label="Undo"
+                    title="Undo edit (⌘/Ctrl+Z)"
+                    aria-keyshortcuts="Meta+Z Control+Z"
+                    disabled={!history.current.past.length}
+                    onClick={() => step(false)}
+                  >
+                    <Undo2 />
+                  </button>
+                  <button
+                    aria-label="Redo"
+                    title="Redo edit (⌘/Ctrl+Shift+Z)"
+                    aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+                    disabled={!history.current.future.length}
+                    onClick={() => step(true)}
+                  >
+                    <Redo2 />
+                  </button>
+                </div>
+                <button className={s.save} disabled={invalid} onClick={done}>
+                  Done
                 </button>
               </>
             )}

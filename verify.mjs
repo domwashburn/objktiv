@@ -73,7 +73,7 @@ try {
   await p.getByTitle("Add object to Content").click();
   const modal = p.getByRole("dialog");
   const create = () =>
-    modal.getByRole("button", { name: "Create object", exact: true }).click();
+    modal.getByRole("button", { name: "Done", exact: true }).click();
   await modal.getByLabel("Name", { exact: true }).fill("New object 1");
   await create();
   await content.getByText("New object 1").waitFor();

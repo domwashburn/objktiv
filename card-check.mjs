@@ -242,16 +242,14 @@ try {
   await file.hover();
   await file.getByTitle("Expand File", { exact: true }).click();
   assert.equal(await dialog.getByLabel("Status").inputValue(), "In review");
-  assert.ok(
-    (await dialog.getByLabel("Actions", { exact: true }).inputValue()).includes(
-      "Archive",
-    ),
-  );
-  assert.ok(
-    (await dialog.getByLabel("Views", { exact: true }).inputValue()).includes(
-      "Timeline",
-    ),
-  );
+  await dialog
+    .getByRole("list", { name: "Actions" })
+    .getByRole("button", { name: "Archive", exact: true })
+    .waitFor();
+  await dialog
+    .getByRole("list", { name: "Views" })
+    .getByRole("button", { name: "Timeline", exact: true })
+    .waitFor();
   await click("Close editor", dialog);
   await row("Reorder Upload").press("ArrowDown");
   await row("Reorder Owner").press("ArrowDown");

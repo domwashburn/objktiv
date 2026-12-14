@@ -204,7 +204,7 @@ export function Shortcuts({ close }: { close: () => void }) {
         "Expand selected record": "E",
         "Previous / next record": "Alt + ↑ / ↓",
         "Back in record path": "Alt + ←",
-        "Save record edits": "⌘ / Ctrl + Enter",
+        "Finish editing record": "⌘ / Ctrl + Enter",
         "Edit a field": "Double-click field",
         "Connect objects": "⌘ or Ctrl + drag",
         "Move between cells": "Tab or arrows",

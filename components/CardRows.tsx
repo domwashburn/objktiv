@@ -19,9 +19,13 @@ function shift({ from, to, delta, height }: Drag, index: number) {
   return 0;
 }
 
-function scrollArea(list: HTMLUListElement): HTMLUListElement {
-  const outer = list.parentElement?.closest<HTMLUListElement>("ul[data-rows]");
-  return outer ? scrollArea(outer) : list;
+function scrollArea(list: HTMLUListElement): HTMLElement {
+  // On cards the outer list scrolls. In the editor it's the pane or mobile wrapper.
+  for (let el: HTMLElement | null = list; el; el = el.parentElement) {
+    const overflow = getComputedStyle(el).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return el;
+  }
+  return list;
 }
 
 export function CardRows<T extends { id: string; name: string }>({

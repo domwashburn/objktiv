@@ -426,3 +426,39 @@
     }
   }
 }
+
+.groups[data-editor] {
+  --card-row-height: 36px;
+  @media (pointer: coarse) {
+    --card-row-height: 44px;
+  }
+
+  .section {
+    border: 0;
+  }
+  [data-group="fields"] .toggle {
+    width: 24px;
+    margin-left: -3px;
+    border-radius: 5px;
+    &:focus:not(:focus-visible) {
+      outline: none;
+    }
+  }
+  .row > .preview {
+    display: block;
+    max-width: 55%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: $muted;
+    text-align: right;
+    font-size: 12px;
+    padding: 4px;
+    &:hover {
+      color: $accent;
+    }
+  }
+  .row > .cell {
+    font-size: 13px;
+  }
+}

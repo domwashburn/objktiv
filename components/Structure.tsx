@@ -3,9 +3,11 @@ import {
   ArrowUpRight,
   Box,
   ChevronRight,
+  ChevronDown,
   ListTree,
   Plus,
   Waypoints,
+  X,
 } from "lucide-react";
 import {
   key,
@@ -40,16 +42,24 @@ type Props = {
 };
 export function Structure(
   props: Props & {
+    children?: ReactNode;
     cardMode?: boolean;
     only?: "fields" | "related";
-    linkedEditor?: ReactNode;
+    linkedEditor?: {
+      connect: (close: () => void) => ReactNode;
+      rows: (links: Link[]) => ReactNode;
+    };
   },
 ) {
   const { model, o, change, go, cardMode, only, linkedEditor } = props;
   const [task, open] = useState<Task>();
   const [editing, edit] = useState<AttributeEdit>();
   const [rename, setRename] = useState<LocalObject>();
-  const [shown, show] = useState({ fields: false, related: !!linkedEditor });
+  const [connecting, setConnecting] = useState(false);
+  const [shown, show] = useState({
+    fields: !!linkedEditor,
+    related: !!linkedEditor,
+  });
   const links =
     only === "fields"
       ? []
@@ -76,40 +86,77 @@ export function Structure(
           ...links.map((l) => l.localName || other(l).name),
         ]
       : (o.fields ?? []).map((x) => x.name);
+    const connect = related && linkedEditor?.connect;
+    const action = connect
+      ? connecting
+        ? "Close"
+        : "Link or create"
+      : related
+        ? "Add related object"
+        : "Add attribute";
     function add() {
       show({ ...shown, [id]: true });
-      if (related) open({ kind: "add" });
+      if (connect) setConnecting(!connecting);
+      else if (related) open({ kind: "add" });
       else edit({ id: uid(), name: "", fresh: true });
     }
     return (
       <div className={card.section} data-group={id}>
-        <div className={card.line}>
-          <button
-            className={card.heading + " nodrag"}
-            aria-expanded={shown[id]}
-            aria-label={title}
-            onClick={() => show({ ...shown, [id]: !shown[id] })}
-          >
-            <ChevronRight />
-            <Icon />
-            {title}
-            <small>{names.length}</small>
-          </button>
-          <span className={card.summary} title={names.join(", ")}>
-            {!shown[id] && names.join(", ")}
-          </span>
-          <button
-            className={card.plus + " nodrag"}
-            aria-label={related ? "Add related object" : "Add attribute"}
-            onClick={add}
-          >
-            <Plus />
-          </button>
-        </div>
+        {linkedEditor ? (
+          <div className={s.heading}>
+            <button
+              aria-expanded={shown[id]}
+              onClick={() => {
+                if (related) setConnecting(false);
+                show({ ...shown, [id]: !shown[id] });
+              }}
+            >
+              {related ? "Related objects" : title} <ChevronDown />
+            </button>
+            <button
+              aria-expanded={connect ? connecting : undefined}
+              onClick={add}
+            >
+              {connect && connecting ? <X /> : <Plus />}
+              {action}
+            </button>
+          </div>
+        ) : (
+          <div className={card.line}>
+            <button
+              className={card.heading + " nodrag"}
+              aria-expanded={shown[id]}
+              aria-label={title}
+              onClick={() => {
+                show({ ...shown, [id]: !shown[id] });
+              }}
+            >
+              <ChevronRight />
+              <Icon />
+              {title}
+              <small>{names.length}</small>
+            </button>
+            <span className={card.summary} title={names.join(", ")}>
+              {!shown[id] && names.join(", ")}
+            </span>
+            <button
+              className={card.plus + " nodrag"}
+              aria-label={action}
+              onClick={add}
+            >
+              <Plus />
+            </button>
+          </div>
+        )}
         {shown[id] && (
           <div className={card.details + " nodrag nopan nowheel"}>
+            {connect && connecting && connect(() => setConnecting(false))}
+            {connect && !connecting && !names.length && (
+              <div className={s.placeholder}>No related objects yet</div>
+            )}
             {!related ? (
               <AttributeRows
+                preview={!!linkedEditor}
                 fields={o.fields ?? []}
                 owner={o.name}
                 save={(fields) => change(patchObject(model, o.id, { fields }))}
@@ -303,7 +350,7 @@ export function Structure(
                 )}
               </ul>
             )}
-            {related && linkedEditor}
+            {related && linkedEditor?.rows(links)}
           </div>
         )}
       </div>
@@ -312,6 +359,7 @@ export function Structure(
   const content = (
     <>
       {only !== "related" && section("fields")}
+      {props.children}
       {only !== "fields" && section("related")}
       {task && (
         <EntryDialog {...props} task={task} close={() => open(undefined)} />
@@ -321,7 +369,12 @@ export function Structure(
   return cardMode ? (
     content
   ) : (
-    <div className={card.groups + " " + s.block}>{content}</div>
+    <div
+      className={card.groups + " " + (linkedEditor ? s.editor : s.block)}
+      data-editor={linkedEditor ? "" : undefined}
+    >
+      {content}
+    </div>
   );
 }
 

@@ -139,17 +139,11 @@ try {
   await shot("blank");
   await click("Create object");
   await p.getByLabel("Name", { exact: true }).fill("Issue");
-  await p
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create object" })
-    .click();
+  await p.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await title("Close details");
   await click("Add object");
   await p.getByLabel("Name", { exact: true }).fill("Project");
-  await p
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create object" })
-    .click();
+  await p.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await p.getByLabel("Connect object").selectOption({ label: "Issue" });
   await p.getByLabel("Relationship", { exact: true }).fill("includes");
   await title("Show in table");

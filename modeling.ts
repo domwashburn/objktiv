@@ -104,7 +104,7 @@ export function seedDefaults(o: Obj) {
     : o;
 }
 // Match unchanged names first so insertion and reordering keep the right metadata.
-function reconcile(objects: Obj[], rows: Item[], field: "actions" | "views") {
+export function reconcile(objects: Obj[], rows: Item[], field: "actions" | "views") {
   let order = rows.reduce((n, r) => Math.max(n, r.order ?? 0), 0);
   const grouped = new Map<string, Item[]>();
   for (const r of rows) {

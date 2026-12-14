@@ -212,3 +212,64 @@
     resize: vertical;
   }
 }
+
+.editor.editor[data-editor] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  border-radius: 0;
+  overflow: visible;
+  --c: #{$muted};
+  // The record pane owns scrolling, including expanded attribute trees.
+  [data-group] ul[data-rows] {
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+  > [data-group="fields"] {
+    padding-bottom: 12px;
+    border-bottom: 1px solid $line;
+  }
+  > [data-group="related"] {
+    padding-top: 14px;
+    border-top: 1px solid $line;
+  }
+  .placeholder {
+    color: $muted;
+    padding: 6px 0;
+  }
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  button {
+    font-size: 13px;
+    font-weight: 590;
+    color: #39394d;
+    gap: 5px;
+    padding: 4px 0;
+    svg {
+      width: 14px;
+      height: 14px;
+      color: $muted;
+    }
+    &:first-child[aria-expanded="false"] svg {
+      transform: rotate(-90deg);
+    }
+    &:last-child {
+      font-size: 12px;
+      font-weight: 540;
+      color: $accent;
+      padding: 5px 6px;
+      svg {
+        color: inherit;
+      }
+      &:hover {
+        background: $wash;
+      }
+    }
+  }
+}

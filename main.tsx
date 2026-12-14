@@ -150,7 +150,14 @@ function useModel(project: EditorProject, activate: Activate) {
     [side, toggle] = useState(innerWidth > 800),
     [reset, refresh] = useState(0),
     [matches, match] = useState<string[]>();
-  const autosave = useAutosave(project, m, guide === "welcome" || emptyLibrary);
+  // Persist edits immediately while keeping the canvas and its undo history
+  // at the pre-editor snapshot until the modal closes.
+  const [recordSnapshot, setRecordSnapshot] = useState<Model>();
+  const autosave = useAutosave(
+    project,
+    recordSnapshot ?? m,
+    guide === "welcome" || emptyLibrary,
+  );
   useEffect(() => {
     const phone = matchMedia("(max-width: 800px)");
     const hideWhenOverlay = () => {
@@ -304,16 +311,20 @@ function useModel(project: EditorProject, activate: Activate) {
       : (link ? m.links : visible).map((r) => r.id);
     editRecord({ kind: "edit", id, order });
   }
-  function finishRecord(next?: Model, id?: string) {
+  function finishRecord(id?: string, next = recordSnapshot) {
     editRecord(undefined);
-    if (next && next !== m) update(next);
+    setRecordSnapshot(undefined);
+    if (next && next !== m) {
+      begin();
+      set(next);
+    }
     if (!id) return;
     const model = next ?? m;
     const link = model.links.find((l) => l.id === id);
     const ids = link ? [link.source, link.target] : [id];
     if (
       ids.some((key) => !visible.some((o) => o.id === key)) ||
-      (query && next !== m)
+      (query && next && next !== m)
     ) {
       find("");
       filterBy("");
@@ -507,6 +518,8 @@ function useModel(project: EditorProject, activate: Activate) {
     expand,
     editor,
     finishRecord,
+    recordSnapshot,
+    setRecordSnapshot,
     focus,
     center,
     begin,

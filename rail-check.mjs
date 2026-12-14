@@ -144,8 +144,9 @@ try {
     await dialog.getByLabel("Name", { exact: true }).inputValue(),
     "File in draft",
   );
+  await dialog.getByLabel("Name", { exact: true }).fill("File");
   await press("Escape");
-  await dialog.getByRole("button", { name: /discard/i }).click();
+  await dialog.waitFor({ state: "hidden" });
   await run("Add relationship");
   assert.equal(await dialog.getByLabel("From").inputValue(), "3");
   await dialog.getByRole("combobox", { name: /^To/ }).selectOption("4");
