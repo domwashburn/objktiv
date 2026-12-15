@@ -47,7 +47,10 @@ export function summarize(ref: ProjectRef, model: Model, checkpointAt = 0) {
     frames,
   };
 }
-export type ProjectInfo = ReturnType<typeof summarize>;
+export type ProjectInfo = ReturnType<typeof summarize> & {
+  shared?: boolean;
+  sharedBy?: string;
+};
 
 export type Version = {
   id: string;
@@ -158,7 +161,9 @@ const recentFirst = (a: ProjectInfo, b: ProjectInfo) =>
   b.updatedAt - a.updatedAt;
 export function listProjects(): Promise<ProjectInfo[]> {
   return transaction("readonly", async (projects) =>
-    (await result(projects.getAll())).sort(recentFirst),
+    (await result<ProjectInfo[]>(projects.getAll()))
+      .filter((p) => !p.shared)
+      .sort(recentFirst),
   );
 }
 
@@ -220,7 +225,7 @@ async function read(
   id: string,
 ): Promise<Project> {
   const info: ProjectInfo | undefined = await result(projects.get(id));
-  if (!info) throw new ProjectConflict();
+  if (!info || info.shared) throw new ProjectConflict();
   const model: Model = await result(models.get(id));
   return { id, revision: info.revision, model: prepare(model) };
 }
@@ -233,14 +238,45 @@ export function resumeProject() {
     } catch {
       /* Optional. */
     }
-    const id =
-      tab && (await result(projects.getKey(tab)))
-        ? tab
-        : await result(settings.get("active"));
+    const current = tab
+      ? await result<ProjectInfo | undefined>(projects.get(tab))
+      : undefined;
+    let id =
+      current && !current.shared ? tab : await result(settings.get("active"));
+    if (
+      !id ||
+      (await result<ProjectInfo | undefined>(projects.get(id)))?.shared
+    )
+      id = (await result<ProjectInfo[]>(projects.getAll()))
+        .filter((p) => !p.shared)
+        .sort(recentFirst)[0]?.id;
     if (!id) return undefined;
     const project = await read(projects, models, id);
     remember(id);
     return project;
+  });
+}
+
+// A shared entry is a marker, never a second editable model. Keep private
+// checkpoints local. Older tabs fail their next revision check.
+export function rememberShared(
+  id: string,
+  source?: { ref: ProjectRef; email: string },
+) {
+  return transaction("readwrite", async (projects, models, settings) => {
+    const prior: ProjectInfo | undefined = await result(projects.get(id));
+    if (prior?.shared || (!source && prior)) return;
+    if (source) await checkRevision(projects, source.ref);
+    projects.put({
+      id,
+      shared: true,
+      sharedBy: source?.email,
+      revision: (prior?.revision ?? 0) + 1,
+      updatedAt: Date.now(),
+    });
+    models.delete(id);
+    if ((await result(settings.get("active"))) === id)
+      settings.delete("active");
   });
 }
 
@@ -266,7 +302,8 @@ export function exportModel(id: string) {
 
 async function checkRevision(projects: IDBObjectStore, ref: ProjectRef) {
   const info: ProjectInfo | undefined = await result(projects.get(ref.id));
-  if ((info?.revision ?? 0) !== ref.revision) throw new ProjectConflict();
+  if (info?.shared || (info?.revision ?? 0) !== ref.revision)
+    throw new ProjectConflict();
   return info;
 }
 
@@ -498,7 +535,9 @@ export async function deleteProject(ref: ProjectRef) {
       projects.delete(ref.id);
       models.delete(ref.id);
       if ((await result(settings.get("active"))) === ref.id) {
-        const next = (await result(projects.getAll())).sort(recentFirst)[0];
+        const next = (await result<ProjectInfo[]>(projects.getAll()))
+          .filter((p) => !p.shared)
+          .sort(recentFirst)[0];
         if (next) settings.put(next.id, "active");
         else settings.delete("active");
       }

@@ -60,7 +60,8 @@ export const colors = [
   "#68718a",
   "#2e5af5",
 ];
-export const maxAttributeLevels = 3;
+import { maxAttributeLevels } from "./modelSchema";
+export { maxAttributeLevels };
 export type Field = {
   id: string;
   name: string;

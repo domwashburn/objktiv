@@ -2,6 +2,32 @@
 
 Run `npm ci` and `npm run dev` to start the browser app. Use `npm run build` to type-check and bundle. For the interaction checks, run `npx playwright install chromium` and then `npm test` with Vite running on localhost port 5173. Set `OBJECTIFY_URL` to test another port and `CHROMIUM_PATH` to use an existing Chromium executable.
 
+## Test multiplayer locally
+
+Use Node.js 24 or newer. Run `npm ci` once, then `npm run multiplayer`. This builds the multiplayer client in `dist-live/` and starts one Node process at [127.0.0.1:5273](http://127.0.0.1:5273/). The regular dev and static builds keep the private workflow. There is no separate database setup.
+
+1. Open a sample or private model. Choose **Share**, enter `owner@example.test` and choose **Send code**. Open the [local test inbox](http://127.0.0.1:5273/local-inbox) and use the newest code for that address. Choose **Start sharing**.
+2. Invite `editor@example.test`. Copy the project link and paste it into a private window or another browser profile on the same computer. Two normal tabs share one sign-in.
+3. Verify the invited address through the same local inbox. Put the windows side by side, rename an object in **Table** and watch the other window update. **Share** shows who is online. Use the menu beside an editor to remove them or transfer ownership once they have joined.
+4. Wait for **Synced**, close both windows and reopen the link. Restarting the server with the same data directory also keeps the model and membership.
+
+**Local testing only.** By default, this server listens on the loopback interface. Anyone with access to the test inbox can read its codes. Use sample data and test addresses. Messages expire after ten minutes and no real mail is sent. Keep the local inbox off public tunnels. The deployed site and this local address have separate libraries.
+
+### Shared projects
+
+- Starting a share moves the current model to one server project with the same ID. The local library keeps a reference. Previously saved private versions stay in the original browser and are labeled **Private** there. Sharing access is independent of the roles and permissions described inside a model.
+- Editors can change the model, save versions and preview shared history. The owner controls invitations, removals, ownership transfers, shared version management and restores. A restore also saves **Before restore**. Transferring ownership makes the former owner an editor. Removing someone closes their active connections. It cannot recall previously downloaded files.
+- The editor shows **Syncing…** until the server commits a batch. A teammate’s change clears the main Undo stack to prevent undoing their edits. The record editor keeps the open draft stable and merges other fields on close. If two changes to one text field conflict, compare the values and choose which to keep. For structural conflicts, save the unsynced work before reopening the shared version.
+- Editing pauses while disconnected. Reconnecting rechecks access and applies pending changes over the latest state. The tab attempts to preserve unacknowledged fields in session storage across reloads, subject to browser limits. Opening a shared link needs the server. Private projects still work offline.
+
+### Running the collaboration service
+
+The server uses SQLite in `.objectify-live/` with a write-ahead log. The database stores shared projects, changes, versions, membership and hashed sessions. Set `OBJECTIFY_DATA` to use another persistent directory and `PORT` to change the listening port. Run a single instance for each database. A room lives in memory while people are connected. WebSockets carry field changes addressed by record ID, batched at 55 ms with one outstanding write per tab. The service journals changes before broadcasting them and periodically compacts the journal. Each model is limited to 16 MiB.
+
+For a remote pilot, put this Node service behind HTTPS with WebSocket upgrades, preserve the original Host header and set `OBJECTIFY_ORIGIN` to the exact HTTPS origin without a trailing slash. Configure `SMTP_URL` and `MAIL_FROM` on the server. Public mode refuses to start without mail configuration and disables the test inbox. Use a separate data directory for real email identities. Configure database backups and test mail delivery before inviting coworkers. The static here.now build does not run this service.
+
+Run `npm run test:multiplayer` for isolated browser tests with temporary SQLite data and local mail. It uses the same `CHROMIUM_PATH` option as the editor checks.
+
 ## Production address
 
 See the [Objectify roadmap](ROADMAP.md) for release milestones, `.ooux` project files, invitation-only collaboration and VS Code integration.
@@ -165,7 +191,7 @@ Objectify brings your previously saved model into the library automatically. Eac
 
 Wait for **Saved locally** before closing the tab. If saving fails, keep the tab open, use **Export .ooux** to save your edits, check your browser storage and retry. If another tab has changed or deleted the project, Objectify stops the older tab from overwriting it. Export unsaved edits before choosing **Reload** to discard them.
 
-The library and version history live in IndexedDB for this site and browser profile. Clearing site data, losing the profile or leaving private browsing can remove both. There is no account or cloud backup. Keep an **.ooux** file outside the browser for important work.
+Private projects and their version history live in IndexedDB for this site and browser profile. Clearing site data, losing the profile or leaving private browsing can remove both. Private models require no account and have no cloud backup. Keep an **.ooux** file outside the browser for important work.
 
 ### Save and restore versions
 

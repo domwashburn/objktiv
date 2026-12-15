@@ -6,6 +6,19 @@ import { defineConfig } from "vite";
 // Build the offline list from actual outputs, including CSS, lazy chunks,
 // fonts and the DuckDB worker and WASM binary. Dev never installs a worker.
 export default defineConfig({
+  // The optional local collaboration store must stay outside Vite's file server.
+  server: {
+    fs: {
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem}",
+        "**/.git/**",
+        "**/.objectify-live/**",
+        "**/.herenow/**",
+      ],
+    },
+  },
   plugins: [
     {
       name: "objectify-offline",

@@ -1,8 +1,8 @@
 import { colors, uid, type Obj, type Model } from "./model";
 import type { Item, Role, Tables } from "./modeling";
 
-export const crud = ["Create", "Read", "Update", "Delete"] as const;
-export const operations = [...crud, "Comment"] as const;
+import { crud, operations } from "./modelSchema";
+export { crud, operations };
 export type Operation = (typeof operations)[number];
 export type Group = "attributes" | "roles";
 // CRUD uses single-letter codes in existing models. Keep Comment distinct from Create.

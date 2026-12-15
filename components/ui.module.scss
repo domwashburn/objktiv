@@ -1676,3 +1676,51 @@ $rail: #181925;
     }
   }
 }
+
+@media (min-width: 481px) and (max-width: 1150px) {
+  .app nav[data-multiplayer] {
+    .tabs {
+      position: static;
+      transform: none;
+      margin-left: auto;
+    }
+    .right {
+      margin-left: 0;
+    }
+    .title {
+      max-width: 18vw;
+      min-width: 0;
+    }
+    .command kbd {
+      display: none;
+    }
+  }
+}
+@media (min-width: 801px) and (max-width: 935px) {
+  .app nav[data-multiplayer] .tabs svg {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .app nav[data-multiplayer] .primary {
+    font-size: 0;
+    gap: 0;
+    padding: 8px;
+  }
+}
+@media (max-width: 480px) {
+  .app nav[data-multiplayer] {
+    gap: 4px;
+    .brand {
+      display: none;
+    }
+    .tabs a {
+      font-size: 12px;
+      padding: 7px 5px;
+    }
+    .title {
+      min-width: 0;
+      max-width: none;
+    }
+  }
+}

@@ -8,7 +8,10 @@
     "dev": "vite --configLoader native",
     "preview": "vite preview --configLoader native",
     "test:pwa": "npm run build && node pwa-check.mjs",
-    "build": "tsc --noEmit && vite build --configLoader native"
+    "build": "tsc --noEmit && vite build --configLoader native",
+    "build:multiplayer": "tsc --noEmit && vite build --configLoader native --mode multiplayer --outDir dist-live",
+    "multiplayer": "npm run build:multiplayer && node collaboration/server.mjs",
+    "test:multiplayer": "npm run build:multiplayer && node collaboration/check.mjs"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +29,7 @@
     "@xyflow/react": "^12.12.1",
     "d3-quadtree": "^3.0.2",
     "lucide-react": "^0.544.0",
+    "nodemailer": "^10.6.7",
     "papaparse": "^5.7.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -33,7 +37,8 @@
     "sass": "^1.109.0",
     "typescript": "5.9",
     "valibot": "^1.6.0",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "prettier": "^3.10.2"

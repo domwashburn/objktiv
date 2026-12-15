@@ -39,6 +39,7 @@ import {
   type ProjectRef,
   type Version,
 } from "../projects";
+import { SharingError, livePath } from "../multiplayer";
 import { Dialog } from "./Workspace";
 import { Preview } from "./ProjectLibrary";
 import s from "./Snapshots.module.scss";
@@ -50,6 +51,7 @@ const date = (time: number | string) =>
     timeStyle: "short",
   });
 function message(e: unknown) {
+  if (e instanceof SharingError) return e.message;
   if (e instanceof InvalidSnapshot) return e.message;
   if (e instanceof ProjectConflict)
     return "This project or version changed in another tab. Close the preview and open the project again.";
@@ -226,8 +228,7 @@ function VersionEditor({
           />
         </label>
         <small>
-          Named versions stay in this project’s local history until you delete
-          them.
+          Named versions stay in the project’s history until removed.
         </small>
         {error && <span role="alert">{error}</span>}
         <footer>
@@ -355,7 +356,9 @@ function FilePreview({ c, file }: { c: Context; file: File }) {
             </div>
             <Summary model={snapshot.model} />
             <p>
-              {existing ? (
+              {existing?.shared ? (
+                "This snapshot belongs to a shared model. Open the live project to continue editing, or start a separate private project."
+              ) : existing ? (
                 <>
                   This snapshot belongs to <b>{existing.title}</b>, last edited{" "}
                   {date(existing.updatedAt)}. Open the current project or
@@ -378,7 +381,22 @@ function FilePreview({ c, file }: { c: Context; file: File }) {
             {snapshot ? "Cancel" : "Close"}
           </button>
           {snapshot &&
-            (existing ? (
+            (existing?.shared ? (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() => run(() => create(snapshot.model))}
+                >
+                  Save as new project
+                </button>
+                <button
+                  className={s.primary}
+                  onClick={() => location.assign(livePath(existing.id))}
+                >
+                  Open live project
+                </button>
+              </>
+            ) : existing ? (
               <>
                 <button
                   disabled={busy}
@@ -434,6 +452,21 @@ function Versions({ c }: { c: Context }) {
   const { busy, error, setError, run } = useTask();
   const { create, restore } = actions(c);
   const ref = c.autosave.ref.current;
+  const room = c.room;
+  const owner = !room || room.email === c.live.owner;
+  const [privateIds, setPrivateIds] = useState(new Set<string>());
+  const prior = !!selection && privateIds.has(selection.id);
+  const [base, setBase] = useState(0);
+  async function entriesFor() {
+    if (!room) return listVersions(ref.id);
+    const shared = await room.versions();
+    const local =
+      (await projectInfo(ref.id))?.sharedBy === room.email
+        ? await listVersions(ref.id)
+        : [];
+    setPrivateIds(new Set(local.map((item) => item.id)));
+    return [...shared, ...local];
+  }
   const model = selection
     ? preview?.id === selection.id
       ? preview.model
@@ -441,7 +474,7 @@ function Versions({ c }: { c: Context }) {
     : c.m;
   useEffect(() => {
     let live = true;
-    listVersions(ref.id)
+    entriesFor()
       .then((rows) => {
         if (live) setEntries(rows);
       })
@@ -451,12 +484,12 @@ function Versions({ c }: { c: Context }) {
     return () => {
       live = false;
     };
-  }, [ref.id]);
+  }, [ref.id, c.live.history]);
   useEffect(() => {
     let live = true;
     setPreview(undefined);
     if (selection)
-      versionModel(selection)
+      (room && !prior ? room.version(selection) : versionModel(selection))
         .then((model) => {
           if (live) setPreview({ id: selection.id, model });
         })
@@ -468,7 +501,7 @@ function Versions({ c }: { c: Context }) {
     };
   }, [selection]);
   async function refresh(id?: string) {
-    const rows = await listVersions(ref.id);
+    const rows = await entriesFor();
     setAction(undefined);
     setEntries(rows);
     select(rows.find((row) => row.id === id));
@@ -495,20 +528,24 @@ function Versions({ c }: { c: Context }) {
               <div className={s.note}>
                 <div>
                   <strong>{selection.name}</strong>
-                  <button
-                    aria-label="Edit version"
-                    title="Edit version"
-                    onClick={() => setAction("edit")}
-                  >
-                    <Pencil />
-                  </button>
-                  <button
-                    aria-label="Delete version"
-                    title="Delete version"
-                    onClick={() => setAction("delete")}
-                  >
-                    <Trash2 />
-                  </button>
+                  {(owner || prior) && (
+                    <>
+                      <button
+                        aria-label="Edit version"
+                        title="Edit version"
+                        onClick={() => setAction("edit")}
+                      >
+                        <Pencil />
+                      </button>
+                      <button
+                        aria-label="Delete version"
+                        title="Delete version"
+                        onClick={() => setAction("delete")}
+                      >
+                        <Trash2 />
+                      </button>
+                    </>
+                  )}
                 </div>
                 {selection.note && <p>{selection.note}</p>}
               </div>
@@ -540,14 +577,19 @@ function Versions({ c }: { c: Context }) {
                       <Copy />
                       Save as new project
                     </button>
-                    <button
-                      disabled={busy}
-                      className={s.primary}
-                      onClick={() => setAction("restore")}
-                    >
-                      <RotateCcw />
-                      Restore…
-                    </button>
+                    {owner && !prior && (
+                      <button
+                        disabled={busy}
+                        className={s.primary}
+                        onClick={() => {
+                          setBase(room?.revision ?? 0);
+                          setAction("restore");
+                        }}
+                      >
+                        <RotateCcw />
+                        Restore…
+                      </button>
+                    )}
                   </>
                 )}
               </footer>
@@ -568,7 +610,7 @@ function Versions({ c }: { c: Context }) {
               >
                 <History />
                 <span>
-                  Current version<small>Saved locally</small>
+                  Current version<small>{c.status}</small>
                 </span>
               </button>
               {entries?.map((entry) => {
@@ -590,7 +632,10 @@ function Versions({ c }: { c: Context }) {
                     <Icon />
                     <span>
                       {entry.name}
-                      <small>{date(entry.createdAt)}</small>
+                      <small>
+                        {privateIds.has(entry.id) && "Private · "}
+                        {date(entry.createdAt)}
+                      </small>
                     </span>
                   </button>
                 );
@@ -609,10 +654,14 @@ function Versions({ c }: { c: Context }) {
           close={closeAction}
           submit={async (name, note) => {
             if (action === "edit" && selection) {
-              await editVersion(selection, { name, note });
+              await (room && !prior
+                ? room.edit(selection, { name, note })
+                : editVersion(selection, { name, note }));
               await refresh(selection.id);
             } else {
-              const entry = await saveVersion(ref, c.m, name, note);
+              const entry = await (room
+                ? room.save(name, note)
+                : saveVersion(ref, c.m, name, note));
               await refresh(entry.id);
             }
           }}
@@ -624,7 +673,9 @@ function Versions({ c }: { c: Context }) {
           title={selection.name}
           close={closeAction}
           confirm={async () => {
-            await editVersion(selection);
+            await (room && !prior
+              ? room.edit(selection)
+              : editVersion(selection));
             await refresh();
           }}
         />
@@ -634,7 +685,12 @@ function Versions({ c }: { c: Context }) {
           kind="restore"
           title={c.m.title}
           close={closeAction}
-          confirm={() => restore(ref, model, selection)}
+          confirm={async () => {
+            if (room) {
+              await room.restore(selection, base);
+              c.closeSnapshots();
+            } else await restore(ref, model, selection);
+          }}
         />
       )}
     </>
@@ -654,7 +710,8 @@ export function SnapshotDialogs({
       <VersionEditor
         close={c.closeSnapshots}
         submit={async (name, note) => {
-          await saveVersion(c.autosave.ref.current, c.m, name, note);
+          if (c.room) await c.room.save(name, note);
+          else await saveVersion(c.autosave.ref.current, c.m, name, note);
           c.closeSnapshots();
           c.notify("Version saved");
         }}

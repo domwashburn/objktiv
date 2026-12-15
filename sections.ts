@@ -6,8 +6,8 @@ export type Frame = {
   width: number;
   height: number;
 };
-export const minWidth = 344,
-  minHeight = 278;
+import { minWidth, minHeight } from "./modelSchema";
+export { minWidth, minHeight };
 export function sectionAt(frames: Frame[], x: number, y: number) {
   return (
     frames

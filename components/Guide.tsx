@@ -56,6 +56,7 @@ export function Guide({
   blank,
   importModel,
   previewFile,
+  openLibrary,
 }: {
   mode: GuideMode;
   model: Model;
@@ -64,6 +65,7 @@ export function Guide({
   blank: () => void;
   importModel: (model: Model) => void;
   previewFile: (file: File) => void;
+  openLibrary?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -227,7 +229,17 @@ export function Guide({
         <div className={s.top}>
           <img src={brand} width="25" alt="" />
           Objectify
-          <span>{step ? "Step " + step + " of 4" : "About 10 minutes"}</span>
+          <span>
+            {!step && openLibrary && mode === "welcome" ? (
+              <button type="button" onClick={openLibrary}>
+                Open projects
+              </button>
+            ) : step ? (
+              "Step " + step + " of 4"
+            ) : (
+              "About 10 minutes"
+            )}
+          </span>
           <button type="button" aria-label="Close guide" onClick={dismiss}>
             <X />
           </button>

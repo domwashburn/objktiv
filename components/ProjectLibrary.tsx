@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -6,6 +6,7 @@ import {
   Ellipsis,
   File,
   Monitor,
+  Users,
   MonitorDown,
   PenLine,
   Plus,
@@ -17,6 +18,16 @@ import {
 import type { Context } from "../main";
 import { download } from "../model";
 import { exportSnapshot } from "../ooux";
+const Account = lazy(() =>
+  import("./Sharing").then((m) => ({ default: m.Account })),
+);
+import {
+  multiplayer,
+  livePath,
+  request,
+  type Identity,
+  type LibraryEntry,
+} from "../multiplayer";
 import { ProjectFiles } from "./ProjectFiles";
 import {
   deleteProject,
@@ -139,6 +150,9 @@ type Action = { kind: "Rename" | "Duplicate" | "Delete"; info: ProjectInfo };
 export function ProjectLibrary({ c }: { c: Context }) {
   const panel = useRef<HTMLDialogElement>(null);
   const [projects, setProjects] = useState<ProjectInfo[]>();
+  const [shared, setShared] = useState<LibraryEntry[]>([]);
+  const [identity, identify] = useState<Identity>();
+  const [login, signIn] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [menu, setMenu] = useState<string>();
@@ -146,13 +160,27 @@ export function ProjectLibrary({ c }: { c: Context }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const active = c.autosave.ref.current;
-  const canClose = active.revision > 0;
+  const canClose = active.revision > 0 || c.guide === "welcome";
   const close = () => {
     if (canClose && !busy) c.closeLibrary();
   };
   async function refresh() {
     try {
       setProjects(await listProjects());
+      if (multiplayer) {
+        try {
+          const user = await request<Identity>("session");
+          identify(user);
+          setShared(
+            user.email
+              ? (await request<{ items: LibraryEntry[] }>("library")).items
+              : [],
+          );
+        } catch {
+          identify(undefined);
+          setShared([]);
+        }
+      }
     } catch {
       setError(
         "Couldn't read projects. Check this site's browser storage and try again.",
@@ -227,6 +255,10 @@ export function ProjectLibrary({ c }: { c: Context }) {
     p.title.toLowerCase().includes(query.trim().toLowerCase()),
   );
   if (sort === "name") visible?.sort((a, b) => a.title.localeCompare(b.title));
+  const online = shared.filter((item) =>
+    item.title.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  if (sort === "name") online.sort((a, b) => a.title.localeCompare(b.title));
   return (
     <>
       <dialog
@@ -279,8 +311,15 @@ export function ProjectLibrary({ c }: { c: Context }) {
                 placeholder="Search projects"
                 value={query}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !busy && visible?.length === 1)
-                    open(visible[0]);
+                  if (
+                    e.key === "Enter" &&
+                    !busy &&
+                    visible &&
+                    visible.length + online.length === 1
+                  ) {
+                    if (visible.length) open(visible[0]);
+                    else location.assign(livePath(online[0].id));
+                  }
                 }}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -301,6 +340,38 @@ export function ProjectLibrary({ c }: { c: Context }) {
             </div>
           )}
           <div className={s.grid} aria-busy={busy || !projects}>
+            {online.map((item) => (
+              <article key={"live-" + item.id} className={s.card}>
+                <button
+                  className={s.open}
+                  aria-label={"Open shared " + item.title}
+                  onClick={() =>
+                    item.id === c.room?.id
+                      ? close()
+                      : location.assign(livePath(item.id))
+                  }
+                >
+                  <span className={s.preview}>
+                    <span className={s.shared}>
+                      <Users /> Shared ·{" "}
+                      {identity?.email === item.owner ? "Owner" : "Editor"}
+                    </span>
+                  </span>
+                  <span className={s.name}>
+                    <strong>{item.title}</strong>
+                    {item.id === c.room?.id && (
+                      <span className={s.badge}>
+                        <Check />
+                        Current
+                      </span>
+                    )}
+                  </span>
+                  <small>
+                    {item.owner} · {modified(item.updatedAt)}
+                  </small>
+                </button>
+              </article>
+            ))}
             {visible?.map((info) => (
               <article key={info.id} className={s.card}>
                 <button
@@ -383,9 +454,9 @@ export function ProjectLibrary({ c }: { c: Context }) {
               </article>
             ))}
             {!projects && !error && <p role="status">Loading projects…</p>}
-            {visible?.length === 0 && (
+            {visible?.length === 0 && !online.length && (
               <div className={s.empty}>
-                {projects?.length ? (
+                {projects?.length || shared.length ? (
                   <>
                     <strong>No matching projects</strong>
                     <button onClick={() => setQuery("")}>Clear search</button>
@@ -400,13 +471,40 @@ export function ProjectLibrary({ c }: { c: Context }) {
             )}
           </div>
           <footer>
-            <span className={s.local}>
-              <Monitor />
-              {c.availability.installed
-                ? "Saved on this device."
-                : "Saved in this browser only."}{" "}
-              Export .ooux for a backup.
-            </span>
+            {multiplayer ? (
+              <span className={s.local}>
+                {identity?.email ? (
+                  <>
+                    <Users /> {identity.email}
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          await request("logout");
+                          location.replace("/");
+                        })
+                      }
+                    >
+                      Sign out
+                    </button>
+                  </>
+                ) : identity ? (
+                  <button onClick={() => signIn(true)}>
+                    <Users />
+                    Sign in for shared projects
+                  </button>
+                ) : (
+                  "Private projects only · server offline"
+                )}
+              </span>
+            ) : (
+              <span className={s.local}>
+                <Monitor />
+                {c.availability.installed
+                  ? "Saved on this device."
+                  : "Saved in this browser only."}{" "}
+                Export .ooux for a backup.
+              </span>
+            )}
             {import.meta.env.PROD && (
               <button
                 className={s.access}
@@ -425,6 +523,25 @@ export function ProjectLibrary({ c }: { c: Context }) {
           </footer>
         </div>
       </dialog>
+      {login && (
+        <Dialog title="Shared projects" close={() => signIn(false)}>
+          <Suspense fallback={null}>
+            <Account>
+              {(me) => (
+                <button
+                  className={s.new}
+                  onClick={() => {
+                    signIn(false);
+                    refresh();
+                  }}
+                >
+                  View projects for {me.email}
+                </button>
+              )}
+            </Account>
+          </Suspense>
+        </Dialog>
+      )}
       {action &&
         (action.kind === "Delete" ? (
           <Dialog title="Delete project?" close={() => setAction(undefined)}>

@@ -75,8 +75,9 @@ export function AppAccess({ c }: { c: Context }) {
       </section>
       {cache === "ready" && (
         <p>
-          Your editor and search are available offline. Projects stay in local
-          storage. Export .ooux to keep a backup.
+          {c.room
+            ? "The editor is available offline. Shared models need a connection to the collaboration server."
+            : "Your editor and search are available offline. Private projects stay in local storage. Export .ooux to keep a backup."}
         </p>
       )}
       {cache === "preparing" && (
@@ -100,7 +101,8 @@ export function AppAccess({ c }: { c: Context }) {
       )}
       {update && (
         <p className={s.note}>
-          Finish editing and wait for <b>Saved locally</b>. Close all Objectify
+          Finish editing and wait for{" "}
+          <b>{c.room ? "Synced" : "Saved locally"}</b>. Close all Objectify
           windows and tabs to use the update next time you open it.
         </p>
       )}

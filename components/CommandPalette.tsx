@@ -1,3 +1,4 @@
+import { multiplayer } from "../multiplayer";
 import { flatten } from "../structure";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -19,6 +20,7 @@ import {
   Search,
   ShieldCheck,
   Table2,
+  Users,
   Waypoints,
   Workflow,
   X,
@@ -157,6 +159,13 @@ function entries(
       c.openLibrary,
       "library open recent saved models",
     );
+    if (multiplayer)
+      command(
+        "Share model",
+        Users,
+        c.share,
+        "invite editor people ownership link",
+      );
     command("New model", Workflow, c.newModel, "brain dump template new map");
     command(
       "Save version",

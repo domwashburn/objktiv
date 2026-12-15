@@ -12,7 +12,7 @@ A designer can start a model in the browser without signing in, install the same
 
 **Live** — The browser library saves private projects in IndexedDB. It supports previews, search, automatic saves, version history, recovery, checks for conflicting edits across tabs, portable `.ooux` files and CSV import and export. The production build adds optional installation and offline access.
 
-**Next** — Phase 2.5 explores exports for design reviews and handoff. Shared models and VS Code follow in phases 3 and 4.
+**In local testing** — Phase 3 brings invite-only editing to one shared model. [Try it in two browser profiles](README.md#test-multiplayer-locally). Additional export formats are deferred.
 
 ## 1. Launch the web app and make installation optional
 
@@ -36,7 +36,7 @@ A designer can start a model in the browser without signing in, install the same
 
 **Release check** — Upgrade a populated library, save a version offline, reload, restore and recover via **Before restore**. Open the same export twice in a clean profile and verify one library entry with matching layout, images and data. A damaged file, stale tab or failed restore must leave the saved model intact.
 
-## 2.5. Explore exports before multiplayer
+## Deferred. Explore additional exports
 
 Start every export from the current model or a selected version. Freeze that state for preview and download. Keep processing on the device and leave the project and history untouched. Use the same sample model to compare these options.
 
@@ -55,11 +55,15 @@ Start every export from the current model or a selected version. Freeze that sta
 
 ## 3. Share one live model by invitation
 
+**Status** — Built on `codex/multiplayer` for local testing. The hosted app remains on Phase 2. A local Node service keeps the model and version history in SQLite. The owner can invite, revoke and transfer ownership. Verified editors can join through a stable link, co-edit, see presence and save named versions. The local test inbox simulates email.
+
 - On **Share**, explain that the service will store the model so coworkers can reopen it after everyone closes the app. Verify the owner's email with a one-time code. Private projects stay on-device until the owner chooses to share.
 - After the service confirms the initial save, switch the existing library entry to the live project. If sharing fails, keep the private project intact. Retrying must reuse the same project ID.
-- Link shared exports back to the live project when available. Opening a snapshot must never replace a shared model silently. Keep all sharing credentials out of exports.
+- The original browser recognizes project IDs in existing snapshots and offers to open the shared project. Never put sharing credentials into files.
 - Invite specific email addresses. Verify each invitee with a one-time code and check membership on the server. A link alone grants no access. Keep collaboration access separate from the roles being designed inside a model.
-- Use WebSockets for live edits and presence. Persist accepted changes on the server. Keep a local cache for recovery. Start with read-only access while disconnected and preserve any unacknowledged edits for reconciliation on reconnect.
+- Use WebSockets for live edits and presence. Persist accepted changes on the server. Pause shared editing while disconnected and preserve unacknowledged edits for reconciliation on reconnect.
+
+**Remote pilot** — Configure HTTPS, SMTP, persistent storage and backups for a single service instance. Test two separate devices with real delivery and a restore from backup before switching the public domain.
 
 **Release check** — Two invited designers edit the same model, close both windows and reopen the link. Both changes survive. An uninvited or revoked user cannot access the live model.
 

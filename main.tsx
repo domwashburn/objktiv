@@ -23,11 +23,13 @@ import {
   StorageError,
   SaveWarning,
 } from "./components/ProjectLibrary";
-import { prepare, restoreTab, type Project } from "./projects";
+import { prepare, restoreTab, saveProject, type Project } from "./projects";
+import { multiplayer, routeId, useSharedEdits, type Room } from "./multiplayer";
+import { ShareButton } from "./components/ShareButton";
 import { useAutosave } from "./useAutosave";
 import { useAvailability } from "./offline";
 import { AppAccess, OfflineStatus } from "./components/AppAccess";
-import { SnapshotDialogs, type SnapshotView } from "./components/Snapshots";
+import type { SnapshotView } from "./components/Snapshots";
 import { ProjectFiles } from "./components/ProjectFiles";
 import { exportSnapshot } from "./ooux";
 import type { RecordRequest, Drop } from "./records";
@@ -35,7 +37,7 @@ import { normalize } from "./modeling";
 import { AgentCreate, type AgentRequest } from "./components/AgentCreate";
 import type { Agent } from "./agentModel";
 import { place, restoreFrames } from "./sections";
-import { Suspense, useState, useEffect, useRef } from "react";
+import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -84,13 +86,35 @@ import {
   FolderOpen,
   Library,
   MonitorDown,
+  Users as ShareIcon,
   X,
 } from "lucide-react";
 import s from "./components/ui.module.scss";
+const ShareDialog = lazy(() =>
+  import("./components/Sharing").then((mod) => ({ default: mod.ShareDialog })),
+);
+const SharedRoute = lazy(() =>
+  import("./components/Sharing").then((mod) => ({ default: mod.SharedRoute })),
+);
+const SyncWarning = lazy(() =>
+  import("./components/Sharing").then((mod) => ({ default: mod.SyncWarning })),
+);
+const SnapshotDialogs = lazy(() =>
+  import("./components/Snapshots").then((mod) => ({
+    default: mod.SnapshotDialogs,
+  })),
+);
 export type Context = ReturnType<typeof useModel>;
 type EditorProject = Project & { welcome?: boolean; fitSections?: string[] };
 type Activate = (project: EditorProject | undefined) => void;
-function useModel(project: EditorProject, activate: Activate) {
+function useModel(project: EditorProject, activate: Activate, room?: Room) {
+  const [sharing, setSharing] = useState(
+    () => !!room && location.search === "?share=1",
+  );
+  useEffect(() => {
+    if (sharing && location.search === "?share=1")
+      window.history.replaceState(window.history.state, "", location.pathname);
+  }, [sharing]);
   const { past, future } = useRef<{ past: Model[]; future: Model[] }>({
     past: [],
     future: [],
@@ -101,7 +125,7 @@ function useModel(project: EditorProject, activate: Activate) {
   const availability = useAvailability();
   const [accessOpen, showAccess] = useState(false);
   const [guide, showGuide] = useState<GuideMode | undefined>(() =>
-    hiddenGuide()
+    room || hiddenGuide()
       ? undefined
       : project.welcome
         ? "welcome"
@@ -158,11 +182,45 @@ function useModel(project: EditorProject, activate: Activate) {
   // Persist edits immediately while keeping the canvas and its undo history
   // at the pre-editor snapshot until the modal closes.
   const [recordSnapshot, setRecordSnapshot] = useState<Model>();
-  const autosave = useAutosave(
+  const local = useAutosave(
     project,
     recordSnapshot ?? m,
-    guide === "welcome" || emptyLibrary,
+    !!room || guide === "welcome" || emptyLibrary,
   );
+  const live = useSharedEdits(
+    room,
+    recordSnapshot ?? m,
+    // These dialogs capture the model when opened. Rebase their edits on
+    // close instead of letting a stale callback overwrite a teammate's work.
+    !!editor || !!dialog || !!linking,
+    (model) => {
+      set(model);
+      if (
+        selected &&
+        ![...model.objects, ...model.links].some((x) => x.id === selected)
+      )
+        select("");
+      if (filter && !model.sections.includes(filter)) filterBy("");
+    },
+    () => {
+      past.length = 0;
+      future.length = 0;
+    },
+  );
+  const autosave = room
+    ? {
+        ...local,
+        whenSaved: room.whenSaved,
+        status: live.conflict
+          ? "Changes paused"
+          : !live.connected
+            ? "Reconnecting…"
+            : live.dirty
+              ? "Syncing…"
+              : "Synced",
+      }
+    : local;
+  const share = () => autosave.whenSaved(() => setSharing(true));
   useEffect(() => {
     const phone = matchMedia("(max-width: 800px)");
     const hideWhenOverlay = () => {
@@ -460,6 +518,11 @@ function useModel(project: EditorProject, activate: Activate) {
   const sectionColor = (name: string) =>
     m.tables!.sections.find((s) => s.name === name)?.color || colors[5];
   return {
+    room,
+    live,
+    sharing,
+    setSharing,
+    share,
     projectId: project.id,
     availability,
     accessOpen,
@@ -556,12 +619,14 @@ function useModel(project: EditorProject, activate: Activate) {
 function App({
   project,
   activate,
+  room,
 }: {
   project: EditorProject;
   activate: Activate;
+  room?: Room;
 }) {
   const navigate = useNavigate();
-  const c = useModel(project, activate),
+  const c = useModel(project, activate, room),
     { m, side, selected } = c;
   const [menu, open] = useState(false);
   const [palette, showPalette] = useState(false);
@@ -702,7 +767,7 @@ function App({
         if (file) c.previewFile(file);
       }}
     >
-      <nav data-sidebar={side}>
+      <nav data-sidebar={side} data-multiplayer={multiplayer || undefined}>
         <button
           className={s.brand}
           aria-label="Projects"
@@ -762,6 +827,12 @@ function App({
               closeMenu={() => open(false)}
             />
             <hr />
+            {multiplayer && (
+              <button onClick={c.share}>
+                <ShareIcon />
+                Share model
+              </button>
+            )}
             <button
               onClick={c.saveVersion}
               aria-keyshortcuts="Meta+Alt+S Control+Alt+S"
@@ -838,6 +909,7 @@ function App({
             <Redo2 />
           </button>
           <i />
+          {multiplayer && <ShareButton c={c} />}
           <button
             aria-label={agents ? "Add agent" : "Add object"}
             className={s.primary}
@@ -901,6 +973,7 @@ function App({
         {c.guide && (
           <Guide
             mode={c.guide}
+            openLibrary={multiplayer ? c.openLibrary : undefined}
             blank={c.blank}
             importModel={c.createProject}
             previewFile={c.previewFile}
@@ -952,7 +1025,11 @@ function App({
         {c.dialog && (
           <NameDialog request={c.dialog} close={() => c.ask(undefined)} />
         )}
-        {c.snapshots && <SnapshotDialogs c={c} view={c.snapshots} />}
+        <Suspense fallback={null}>
+          {c.snapshots && <SnapshotDialogs c={c} view={c.snapshots} />}
+          {multiplayer && c.sharing && <ShareDialog c={c} />}
+          {multiplayer && room && <SyncWarning c={c} />}
+        </Suspense>
       </main>
     </div>
   );
@@ -983,8 +1060,27 @@ function Root() {
   );
 }
 
+function openPrivate(project?: EditorProject) {
+  if (project && !project.revision) {
+    saveProject(project, project.model)
+      .then(() => location.assign("/"))
+      .catch(() =>
+        alert("Couldn’t save a new private project. Check browser storage."),
+      );
+  } else location.assign("/");
+}
 createRoot(document.getElementById("root")!).render(
-  <BrowserRouter>
-    <Root />
+  <BrowserRouter basename={routeId ? "/p/" + routeId : "/"}>
+    {routeId ? (
+      <Suspense fallback={null}>
+        <SharedRoute id={routeId}>
+          {(project, room) => (
+            <App project={project} room={room} activate={openPrivate} />
+          )}
+        </SharedRoute>
+      </Suspense>
+    ) : (
+      <Root />
+    )}
   </BrowserRouter>,
 );

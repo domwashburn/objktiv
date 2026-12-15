@@ -4,7 +4,8 @@ import { normalizeScope, resolveScope, type AgentScope } from "./agentScope";
 import type { Item, Tables } from "./modeling";
 import { normalizeTriggers, type Trigger } from "./triggers";
 
-export const stages = ["Draft", "Ready", "Archived"] as const;
+import { stages } from "./modelSchema";
+export { stages };
 export type AgentAccess = {
   object: string;
   scope: string;

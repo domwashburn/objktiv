@@ -383,3 +383,15 @@ dialog button.remove {
     padding: 8px 14px;
   }
 }
+
+dialog.library .shared {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  border: 1px solid #dacffd;
+  padding: 10px 14px;
+  color: $accent;
+  background: #f6f3ff;
+  box-shadow: 0 3px 8px #6843de0d;
+  border-radius: 10px;
+}

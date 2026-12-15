@@ -8,17 +8,8 @@ export const triggerNames = {
   custom: "Other",
 };
 export type TriggerKind = keyof typeof triggerNames;
-export const events = ["Any change", "Created", "Updated", "Deleted"] as const;
-export const frequencies = ["Daily", "Weekdays", "Weekly", "Custom"] as const;
-export const days = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
+import { events, frequencies, days } from "./modelSchema";
+export { events, frequencies, days };
 export type Trigger = {
   id: string;
   detail: string;
