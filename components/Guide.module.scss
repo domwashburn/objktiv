@@ -135,6 +135,15 @@ dialog.guide {
       padding: 10px 14px;
     }
   }
+  @media (max-width: 360px) {
+    .top {
+      gap: 5px;
+      padding-inline: 10px;
+      span button {
+        padding-inline: 2px;
+      }
+    }
+  }
 }
 dialog.guide {
   .list {

@@ -17,6 +17,7 @@ import {
   paletteShortcut,
 } from "./components/CommandPalette";
 import brand from "./identity.svg?url";
+import { Wordmark } from "./components/Wordmark";
 import { RecordEditor } from "./components/RecordEditor";
 import {
   ProjectLibrary,
@@ -811,7 +812,7 @@ function App({
           onClick={c.openLibrary}
         >
           <img width="28" height="28" alt="" src={brand} />
-          Objectify
+          <Wordmark />
           <span>
             <Library /> Projects
           </span>

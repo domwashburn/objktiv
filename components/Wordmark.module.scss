@@ -1,0 +1,25 @@
+@use "tokens" as *;
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34em;
+  font-weight: inherit;
+  white-space: nowrap;
+
+  small.chip {
+    color: #5725ce;
+    background: $wash;
+    padding: 0.24em 0.52em;
+    border-radius: 0.55em;
+    font-size: 0.62em;
+    line-height: 1.12;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+  }
+
+  nav[data-sidebar="true"] & .chip {
+    color: #ded1ff;
+    background: #413369;
+  }
+}

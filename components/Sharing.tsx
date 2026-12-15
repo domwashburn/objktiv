@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Dialog } from "./Workspace";
+import { Wordmark } from "./Wordmark";
 import type { Context } from "../main";
 import { projectInfo, rememberShared, type Project } from "../projects";
 import { exportSnapshot } from "../ooux";
@@ -427,7 +428,7 @@ function Gate({ children }: { children: ReactNode }) {
       <section className={s.body}>
         <a href="/" className={s.logo}>
           <img alt="" width={27} src="/icons/objectify-192.png" />
-          Objectify
+          <Wordmark />
         </a>
         <h1>Shared model</h1>
         {children}

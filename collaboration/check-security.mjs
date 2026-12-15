@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { temporaryDatabase, testStore } from "./test-db.mjs";
 // No inherited credentials or mail transport in this process.
 for (const name of Object.keys(process.env))
   if (
-    /^(?:VERCEL|DATABASE_URL|SMTP_|MAIL_FROM|GOOGLE_|OPENAI_|OBJECTIFY_(?!TEST))/.test(
+    /^(?:VERCEL|DATABASE_URL|NEON_AUTH_|SMTP_|MAIL_FROM|GOOGLE_|OPENAI_|OBJECTIFY_(?!TEST))/.test(
       name,
     )
   )
@@ -76,6 +77,74 @@ try {
 console.log(
   "Asset allowlist, deployment headers, TLS and unconfigured hosted API passed",
 );
+
+// Exercise the hosted entry point with no session, external traffic or mail.
+const pilot = {
+  VERCEL_ENV: "preview",
+  VERCEL_URL: "deployment.example.test",
+  OBJECTIFY_ORIGIN: "https://test.ooux.design",
+  OBJECTIFY_BETA_ADMIN: "pilot@example.test",
+  DATABASE_URL: "postgresql://user:test@ep-test-pooler.neon.tech/db",
+  DATABASE_URL_UNPOOLED: "postgresql://user:test@ep-test.neon.tech/db",
+  NEON_AUTH_BASE_URL:
+    "https://ep-test.neonauth.us-east-1.aws.neon.tech/db/auth",
+};
+Object.assign(process.env, pilot);
+const { default: hosted } = await import("../api/server.mjs?pilot");
+for (const key of Object.keys(pilot)) delete process.env[key];
+hosted.listen(0, "127.0.0.1");
+await once(hosted, "listening");
+function pilotRequest(
+  path,
+  host = "test.ooux.design",
+  origin = pilot.OBJECTIFY_ORIGIN,
+) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: hosted.address().port,
+        path,
+        method: "POST",
+        headers: {
+          Host: host,
+          Origin: origin,
+          "Content-Type": "application/json",
+        },
+      },
+      async (res) => {
+        let body = "";
+        for await (const chunk of res) body += chunk;
+        resolve({ status: res.statusCode, body });
+      },
+    );
+    req.on("error", reject);
+    req.end("{}");
+  });
+}
+try {
+  const response = await pilotRequest("/api/session");
+  assert.equal(response.status, 200);
+  assert.deepEqual(JSON.parse(response.body), {
+    local: false,
+    manualInvites: true,
+    providers: [],
+  });
+  assert.equal(
+    (await pilotRequest("/api/session", pilot.VERCEL_URL)).status,
+    403,
+  );
+  assert.equal(
+    (await pilotRequest("/api/session", undefined, "https://app.ooux.design"))
+      .status,
+    403,
+  );
+  for (const path of ["/api/admin/overview", "/api/library", "/api/access"])
+    assert.equal((await pilotRequest(path)).status, 401);
+} finally {
+  hosted.close();
+}
+console.log("Beta domain, sign-in mode and private access checks passed");
 
 const pg = !!process.env.OBJECTIFY_TEST_SOCKET;
 const drop = pg && (await temporaryDatabase());

@@ -16,9 +16,10 @@ function hosted() {
     MAIL_FROM,
     OBJECTIFY_BETA_ADMIN,
   } = process.env;
-  // The shared Neon email sender is for protected preview testing only.
+  // Only the beta uses Neon's shared sender. Require an explicit origin so
+  // generated deployment URLs never become alternate sign-in hosts.
   const neonAuthUrl =
-    process.env.VERCEL_ENV === "preview" && !SMTP_URL
+    process.env.VERCEL_ENV === "preview" && OBJECTIFY_ORIGIN && !SMTP_URL
       ? process.env.NEON_AUTH_BASE_URL
       : undefined;
   if (

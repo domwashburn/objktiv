@@ -4,7 +4,7 @@ import pg from "pg";
 import { neonConnection } from "./postgres.mjs";
 import { neonOtp } from "./neon-otp.mjs";
 
-// Run on the protected preview host. No real users, mail, or project rows.
+// Run during the beta build. No real users, mail, or project rows.
 async function verify() {
   const pooled = neonConnection(process.env.DATABASE_URL);
   const direct = neonConnection(process.env.DATABASE_URL_UNPOOLED);

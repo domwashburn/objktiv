@@ -1469,6 +1469,9 @@ $rail: #181925;
       svg {
         width: 15px;
         height: 15px;
+        @media (min-width: 1001px) {
+          display: none;
+        }
       }
     }
     &:hover span {
@@ -1497,7 +1500,8 @@ $rail: #181925;
     align-self: stretch;
     width: var(--rail-size);
     margin: -1px 0 -1px -20px;
-    padding-left: 18px;
+    padding-left: 16px;
+    font-size: 18px;
     flex: none;
     color: white;
     img {

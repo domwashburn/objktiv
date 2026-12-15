@@ -11,6 +11,7 @@ import {
 import { appleInstall, install, retryOffline } from "../offline";
 import type { Context } from "../main";
 import { Dialog } from "./Workspace";
+import { Wordmark } from "./Wordmark";
 import s from "./AppAccess.module.scss";
 
 export function OfflineStatus({ c }: { c: Context }) {
@@ -69,7 +70,9 @@ export function AppAccess({ c }: { c: Context }) {
       <section>
         <img width="54" height="54" src="/icons/objectify-192.png" alt="" />
         <div>
-          <strong>Objectify</strong>
+          <strong>
+            <Wordmark />
+          </strong>
           <OfflineStatus c={c} />
         </div>
       </section>

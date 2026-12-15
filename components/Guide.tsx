@@ -25,6 +25,7 @@ import {
   type Edge,
 } from "./starters";
 import brand from "../identity.svg?url";
+import { Wordmark } from "./Wordmark";
 import s from "./Guide.module.scss";
 
 export type GuideMode = "welcome" | "blank" | "replay";
@@ -228,7 +229,7 @@ export function Guide({
       >
         <div className={s.top}>
           <img src={brand} width="25" alt="" />
-          Objectify
+          <Wordmark />
           <span>
             {!step && openLibrary && mode === "welcome" ? (
               <button type="button" onClick={openLibrary}>

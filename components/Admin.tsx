@@ -18,6 +18,7 @@ import {
   Waypoints,
 } from "lucide-react";
 import brand from "../identity.svg?url";
+import { Wordmark } from "./Wordmark";
 import { request, SharingError, type Identity } from "../multiplayer";
 import { useAccount, useTask } from "./Account";
 import ui from "./ui.module.scss";
@@ -63,7 +64,7 @@ export default function Admin() {
         <section className={share.body}>
           <a className={share.logo} href={projects}>
             <img src={brand} width={26} alt="" />
-            Objectify
+            <Wordmark />
           </a>
           <h1>Administration</h1>
           {me ? (
@@ -89,7 +90,7 @@ export default function Admin() {
         <div className={s.wrap}>
           <div className={s.brand}>
             <img src={brand} width="27" alt="" />
-            Objectify <i /> <span>Admin</span>
+            <Wordmark /> <i /> <span>Admin</span>
           </div>
           <a href={projects}>
             Projects <ArrowUpRight />
