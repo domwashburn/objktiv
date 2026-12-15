@@ -15,7 +15,9 @@ Use Node.js 24 or newer. Run `npm ci` once, then `npm run multiplayer`. This bui
 
 ### Accounts and beta invites
 
-Private editing needs no account. Sign in from **Projects**, **Share** or a shared link. The first successful sign-in creates an account for that verified email address. Signing in alone keeps local projects private.
+Private editing needs no account. Start a model straight from the welcome screen. To collaborate, choose **Sign in** on that screen, the editor toolbar or in **Projects**. Enter your email, press **Enter**, then type or paste the six-digit code and press **Enter** again. Local testing uses the test inbox. The beta sends the code by email.
+
+Signing in on the welcome screen opens **Projects**. Signing in from the editor keeps your model open and private. The first sign-in creates an account for that email address. Only **Share → Start sharing** moves a private model to the collaboration server. Select your initial in the toolbar to return to Projects or sign out.
 
 | You want to | How it works |
 | --- | --- |

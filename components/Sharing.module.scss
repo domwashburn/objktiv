@@ -47,6 +47,56 @@ dialog.share.share {
 dialog.locked header button {
   display: none;
 }
+dialog.share.accountDialog {
+  width: min(392px, 94vw);
+  header {
+    font-size: 20px;
+    font-weight: 660;
+    letter-spacing: -0.65px;
+    border: 0;
+    margin-bottom: 8px;
+    padding: 0;
+    button {
+      color: $muted;
+      margin-right: -6px;
+    }
+  }
+}
+.body form.login {
+  label {
+    color: $ink;
+    font-size: 13px;
+  }
+  input {
+    border-radius: 9px;
+    font-size: 16px;
+    padding: 12px;
+    &:focus {
+      border-color: $accent;
+      outline: 3px solid $wash;
+    }
+  }
+  input[inputmode="numeric"] {
+    padding-left: calc(12px + 0.4em);
+    font-size: 23px;
+    letter-spacing: 0.4em;
+    font-weight: 550;
+    &::placeholder {
+      color: #c6c6d5;
+    }
+  }
+  button.primary {
+    min-height: 44px;
+    font-size: 14px;
+    font-weight: 590;
+    &:disabled {
+      opacity: 0.6;
+    }
+  }
+  .row button {
+    padding: 4px 0;
+  }
+}
 .body.body {
   display: grid;
   gap: 15px;
@@ -233,6 +283,24 @@ nav button.trigger.trigger {
   background: $wash;
   &:hover {
     background: #e7deff;
+  }
+}
+nav[data-multiplayer] button.accountButton {
+  display: flex;
+  font-size: 13px;
+  font-weight: 570;
+  border-radius: 8px;
+  margin-left: 4px;
+  color: $accent;
+  padding: 9px;
+  &:has(.avatar) {
+    padding: 2px;
+    border-radius: 50%;
+  }
+  @media (max-width: 640px) {
+    font-size: 12px;
+    padding: 8px 4px;
+    margin: 0;
   }
 }
 .stack {

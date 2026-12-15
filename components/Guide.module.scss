@@ -41,6 +41,39 @@ dialog.guide {
     padding: 14px 22px;
     font-size: 16px;
     font-weight: 700;
+    .account {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 540;
+      button:first-child svg {
+        display: none;
+      }
+      button.signIn {
+        background: $wash;
+        color: #5523cd;
+        font-weight: 600;
+        padding: 8px 13px;
+        &:hover {
+          background: #e7dfff;
+        }
+      }
+      @media (max-width: 455px) {
+        button:first-child {
+          font-size: 0;
+          gap: 0;
+          svg {
+            display: block;
+          }
+        }
+      }
+      @media (max-width: 360px) {
+        gap: 2px;
+        button.signIn {
+          padding-inline: 7px;
+        }
+      }
+    }
   }
   .top span,
   footer span {

@@ -48,6 +48,14 @@ dialog.library {
     border: 1px solid $line;
     border-radius: 9px;
   }
+  button.signIn {
+    color: $accent;
+    font-weight: 600;
+    padding: 9px 10px;
+    &:hover {
+      background: $wash;
+    }
+  }
   button.new {
     border-color: transparent;
     background: $accent;

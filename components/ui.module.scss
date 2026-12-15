@@ -1681,7 +1681,7 @@ $rail: #181925;
   }
 }
 
-@media (min-width: 481px) and (max-width: 1150px) {
+@media (min-width: 481px) and (max-width: 1300px) {
   .app nav[data-multiplayer] {
     .tabs {
       position: static;
@@ -1700,12 +1700,12 @@ $rail: #181925;
     }
   }
 }
-@media (min-width: 801px) and (max-width: 935px) {
+@media (min-width: 801px) and (max-width: 1090px) {
   .app nav[data-multiplayer] .tabs svg {
     display: none;
   }
 }
-@media (max-width: 800px) {
+@media (max-width: 899px) {
   .app nav[data-multiplayer] .primary {
     font-size: 0;
     gap: 0;
@@ -1725,6 +1725,18 @@ $rail: #181925;
     .title {
       min-width: 0;
       max-width: none;
+    }
+  }
+}
+@media (max-width: 420px) {
+  .app nav[data-multiplayer] .tabs a {
+    font-size: 0;
+    gap: 0;
+    padding: 6px 7px;
+    svg {
+      display: block;
+      width: 16px;
+      height: 16px;
     }
   }
 }

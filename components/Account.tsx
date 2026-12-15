@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, Check, Mail } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, CornerDownLeft, Mail } from "lucide-react";
 import { Dialog } from "./Workspace";
 import {
   request,
@@ -27,7 +27,12 @@ export function useTask() {
       setBusy(false);
     }
   }
-  return { busy, run, error: error ? <p role="alert">{error}</p> : null };
+  return {
+    busy,
+    run,
+    clearError: () => setError(""),
+    error: error ? <p role="alert">{error}</p> : null,
+  };
 }
 export function Inbox() {
   return (
@@ -68,7 +73,12 @@ function Verify({
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState("");
-  const { busy, run, error } = useTask();
+  const [resent, setResent] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const { busy, run, error, clearError } = useTask();
+  useEffect(() => {
+    input.current?.focus();
+  }, [challenge]);
   function start(provider: Provider) {
     return run(async () => {
       const { url } = await request<{ url: string }>("oauth/start", {
@@ -81,66 +91,82 @@ function Verify({
   }
   function send() {
     return run(async () => {
-      const data = await request<{ challenge: string }>("code", { email });
+      const data = await request<{ challenge: string }>("code", {
+        email: email.trim(),
+      });
+      setResent(!!challenge);
       setCode("");
       setChallenge(data.challenge);
     });
   }
   return (
     <form
+      className={s.login}
+      aria-busy={busy}
       onSubmit={(e) => {
         e.preventDefault();
         if (!challenge) send();
         else
           run(async () => {
-            const user = await request<Identity>("verify", {
-              challenge,
-              code,
-            });
-            done(user);
+            try {
+              done(await request<Identity>("verify", { challenge, code }));
+            } catch (err) {
+              input.current?.focus();
+              input.current?.select();
+              throw err;
+            }
           });
       }}
     >
       {challenge ? (
         <>
-          <p>
-            Enter the six-digit code for <b>{email}</b>.{" "}
-            {manualInvites
-              ? "Look for an Objectify Beta email from Neon."
-              : "It expires in ten minutes."}
+          <p role="status">
+            {local
+              ? "Use the local test inbox to get the code for "
+              : resent
+                ? "We sent a new code to "
+                : "Enter the six-digit code we sent to "}
+            <b>{email.trim()}</b>.
           </p>
           {local && <Inbox />}
           <label>
             One-time code
             <input
               key="code"
+              ref={input}
+              name="otp"
+              type="text"
               inputMode="numeric"
-              autoFocus
+              enterKeyHint="go"
+              readOnly={busy}
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
               required
-              maxLength={6}
-              placeholder="000000"
+              placeholder="••••••"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => {
+                clearError();
+                setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+              }}
             />
           </label>
-          <div className={s.row}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setChallenge("")}
-            >
-              Change email
-            </button>
-            <button type="button" disabled={busy} onClick={send}>
-              Resend code
-            </button>
-          </div>
         </>
       ) : (
         <>
           {loginError && !error && <p role="alert">{loginError}</p>}
+          {flow === "projects" && (
+            <p>
+              {local
+                ? "Your models stay private when you sign in."
+                : "We’ll email you a six-digit sign-in code."}
+            </p>
+          )}
+          {flow === "share" && (
+            <p>
+              Sign in to invite people. Your model stays private until you
+              choose <b>Start sharing</b>.
+            </p>
+          )}
           {!!providers.length && (
             <>
               <div className={s.providers}>
@@ -165,13 +191,21 @@ function Verify({
             Email address
             <input
               key="email"
+              ref={input}
+              name="email"
               required
               type="email"
               autoComplete="email"
-              autoFocus
+              enterKeyHint="send"
+              autoCapitalize="none"
+              spellCheck={false}
+              readOnly={busy}
               value={email}
               placeholder="you@example.com"
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                clearError();
+                setEmail(e.target.value);
+              }}
             />
           </label>
           {providers.length > 0 && (
@@ -183,21 +217,43 @@ function Verify({
         </>
       )}
       {error}
-      <button className={s.primary} disabled={busy}>
-        {challenge ? "Verify code" : "Send code"}
-        <ArrowRight />
+      <button
+        type="submit"
+        className={s.primary}
+        disabled={busy || (challenge ? code.length !== 6 : !email.trim())}
+      >
+        {busy ? "Please wait…" : challenge ? "Verify code" : "Send code"}
+        {challenge ? <CornerDownLeft /> : <ArrowRight />}
       </button>
+      {challenge && (
+        <div className={s.row}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              clearError();
+              setChallenge("");
+              setCode("");
+            }}
+          >
+            Change email
+          </button>
+          <button type="button" disabled={busy} onClick={send}>
+            Resend code
+          </button>
+        </div>
+      )}
+      {challenge && manualInvites && (
+        <small>Look for an Objectify Beta email from Neon.</small>
+      )}
       {local && !challenge && (
-        <small>
-          For local testing, sign-in codes and project invitations go to the
-          test inbox on this computer.
-        </small>
+        <small>Codes go to the test inbox on this computer.</small>
       )}
     </form>
   );
 }
 
-export function useAccount(flow: Flow, onLogin?: () => void) {
+export function useAccount(flow: Flow, onLogin?: (user: Identity) => void) {
   const [me, set] = useState<Identity>();
   const loginError = useLoginError();
   const { error, run, busy } = useTask();
@@ -330,13 +386,19 @@ function CountPreference({ total }: { total: number }) {
 export function AccountDialog({
   close,
   total,
+  signedIn,
 }: {
   close: () => void;
   total?: number;
+  signedIn?: (user: Identity) => void;
 }) {
-  const { me, prompt, activate } = useAccount("projects", close);
+  const { me, prompt, activate } = useAccount("projects", signedIn ?? close);
   return (
-    <Dialog title="Shared projects" className={s.share} close={close}>
+    <Dialog
+      title={me ? "Account settings" : "Sign in to Objectify"}
+      className={s.share + " " + s.accountDialog}
+      close={close}
+    >
       <div className={s.body}>
         {prompt}
         {me && (

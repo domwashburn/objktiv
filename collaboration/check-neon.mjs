@@ -159,6 +159,77 @@ try {
   await expect(b.getByRole("alert")).toContainText("Access removed");
   expect(sent).toEqual([owner, owner, "unknown@example.test", viewer]);
   expect(account.inbox()).toEqual([]);
+  // Sign in directly without making a project or granting creator access.
+  const guest = await browser.newPage();
+  guest.setDefaultTimeout(8000);
+  const welcome = guest.getByRole("dialog", { name: "New model" });
+  const library = guest.getByRole("dialog", { name: "Projects", exact: true });
+  const emailField = guest.getByLabel("Email address");
+  const codeField = guest.getByLabel("One-time code");
+  const enter = () => guest.keyboard.press("Enter");
+  let uploads = 0;
+  guest.on("request", (req) => {
+    if (req.url() === origin + "/api/create") uploads++;
+  });
+  await guest.goto(origin);
+  await click(welcome, "Sign in");
+  await expect(emailField).toBeFocused();
+  await emailField.fill("guest@example.test");
+  await enter();
+  await expect(codeField).toBeFocused();
+  await click(guest, "Change email");
+  await expect(emailField).toBeFocused();
+  await emailField.fill("designer@example.test");
+  await enter();
+  await expect(codeField).toBeFocused();
+  await codeField.fill("000000");
+  await enter();
+  await expect(guest.getByRole("alert")).toContainText("Invalid code");
+  await expect(codeField).toBeFocused();
+  await click(guest, "Resend code");
+  await expect(guest.getByText(/We sent a new code/)).toBeVisible();
+  await expect(codeField).toBeFocused();
+  await codeField.fill("345 678");
+  await expect(codeField).toHaveValue("345678");
+  await enter();
+  await expect(library).toContainText("designer@example.test");
+  await expect(library).toContainText("No saved projects yet");
+  await expect(guest.getByLabel("Beta invite code")).toHaveCount(0);
+  await click(library, "Sign out");
+  await expect(welcome.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await click(welcome, "Sign in");
+  await expect(emailField).toBeFocused();
+  await guest.keyboard.press("Escape");
+  await click(welcome, "Skip and start blank");
+  await guest.getByText("Saved locally", { exact: true }).waitFor();
+  const modelId = () =>
+    guest.evaluate(() => sessionStorage.getItem("objectify.project"));
+  const before = await modelId();
+  expect(before).toBeTruthy();
+  const bar = guest.locator("nav[data-multiplayer]");
+  await click(bar, "Sign in");
+  await expect(emailField).toBeFocused();
+  await emailField.fill("designer@example.test");
+  await enter();
+  await expect(codeField).toBeFocused();
+  await guest.keyboard.type("345678");
+  await enter();
+  const accountButton = bar.getByRole("button", {
+    name: "Account and projects",
+  });
+  await expect(accountButton).toBeVisible();
+  expect(await modelId()).toBe(before);
+  await expect(library).toHaveCount(0);
+  await guest.reload();
+  await expect(accountButton).toBeVisible();
+  await accountButton.click();
+  await expect(library).toContainText("designer@example.test");
+  await expect(library.getByRole("article")).toHaveCount(1);
+  expect(uploads).toBe(0);
+  await guest.close();
+  console.log(
+    "Welcome and toolbar sign-in, keyboard, resend, private creation and session restore passed",
+  );
   console.log(
     "Simulated Neon email verification, private link, invited viewer, stranger denial and revocation passed",
   );

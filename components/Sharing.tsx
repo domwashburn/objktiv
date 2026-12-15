@@ -48,8 +48,12 @@ function Enable({ c }: { c: Context }) {
       ) : (
         <>
           <p>
-            You’ll own this model. Only people you invite can view or edit it
-            after signing in. Earlier private versions stay in this browser.
+            Move <b>{c.m.title}</b> to{" "}
+            {location.hostname === "127.0.0.1"
+              ? "this computer’s collaboration server"
+              : "the collaboration server"}
+            . You’ll own the shared model. Only people you invite can open it.
+            Earlier private versions stay in this browser.
           </p>
           {error}
           <button
@@ -344,26 +348,12 @@ function Manage({ room }: { room: Room }) {
 export function ShareDialog({ c }: { c: Context }) {
   return (
     <Dialog
-      title={c.room ? "Share model" : "Share this model?"}
+      title="Share model"
       className={s.share}
       close={() => c.setSharing(false)}
     >
       <div className={s.body}>
-        {c.room ? (
-          <Manage room={c.room} />
-        ) : (
-          <>
-            <p>
-              Move <b>{c.m.title}</b> to{" "}
-              {location.hostname === "127.0.0.1"
-                ? "this computer’s collaboration server"
-                : "the collaboration server"}
-              . It stays invite-only. Nothing leaves this browser until you
-              choose Start sharing.
-            </p>
-            <Enable c={c} />
-          </>
-        )}
+        {c.room ? <Manage room={c.room} /> : <Enable c={c} />}
       </div>
     </Dialog>
   );

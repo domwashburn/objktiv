@@ -8,10 +8,12 @@ import {
   ShoppingBag,
   Folder,
   FileText,
+  Library,
   Trash2,
 } from "lucide-react";
 import { presets } from "../access";
 import { type Model } from "../model";
+import { multiplayer } from "../multiplayer";
 import { ProjectFiles } from "./ProjectFiles";
 import { appleInstall, useAvailability } from "../offline";
 import {
@@ -58,6 +60,7 @@ export function Guide({
   importModel,
   previewFile,
   openLibrary,
+  signIn,
 }: {
   mode: GuideMode;
   model: Model;
@@ -67,6 +70,7 @@ export function Guide({
   importModel: (model: Model) => void;
   previewFile: (file: File) => void;
   openLibrary?: () => void;
+  signIn?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -231,10 +235,22 @@ export function Guide({
           <img src={brand} width="25" alt="" />
           <Wordmark />
           <span>
-            {!step && openLibrary && mode === "welcome" ? (
-              <button type="button" onClick={openLibrary}>
-                Open projects
-              </button>
+            {multiplayer && !step && openLibrary && mode === "welcome" ? (
+              <span className={s.account}>
+                <button
+                  type="button"
+                  aria-label="Open projects"
+                  onClick={openLibrary}
+                >
+                  <Library />
+                  Open projects
+                </button>
+                {signIn && (
+                  <button type="button" className={s.signIn} onClick={signIn}>
+                    Sign in
+                  </button>
+                )}
+              </span>
             ) : step ? (
               "Step " + step + " of 4"
             ) : (
@@ -273,8 +289,9 @@ export function Guide({
           {!step && (
             <>
               <p>
-                List your objects, define them and connect them. Then describe
-                the people or agents that interact with them.
+                {multiplayer && mode === "welcome" && signIn
+                  ? "Start a model in this browser without an account. Sign in to collaborate or open a model someone shared with you."
+                  : "List your objects, define them and connect them. Then describe the people or agents that interact with them."}
               </p>
               <div className={s.choices}>
                 {templates.map((t, i) => {

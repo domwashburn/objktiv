@@ -172,14 +172,17 @@ export async function checkOAuth({
   if (await p.getByRole("button", { name: "Show sidebar" }).isVisible())
     await click(p, "Show sidebar");
   await click(p, "Projects");
-  await click(p, "Sign in for shared projects");
+  await click(
+    p.getByRole("dialog", { name: "Projects", exact: true }),
+    "Sign in",
+  );
   await click(p, "Continue with ChatGPT");
   await expect(
     p.getByRole("dialog", { name: "Projects", exact: true }),
   ).toContainText(claims.email);
-  await expect(p.getByRole("dialog", { name: "Shared projects" })).toHaveCount(
-    0,
-  );
+  await expect(
+    p.getByRole("dialog", { name: "Sign in to Objectify" }),
+  ).toHaveCount(0);
   await expect(p.getByRole("button", { name: "Beta access" })).toBeVisible();
   await expect(p.getByRole("article")).toHaveCount(1);
   await post("logout");

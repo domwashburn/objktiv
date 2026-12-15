@@ -20,6 +20,7 @@ import brand from "./identity.svg?url";
 import { Wordmark } from "./components/Wordmark";
 import { RecordEditor } from "./components/RecordEditor";
 import {
+  AccountDialog,
   ProjectLibrary,
   StorageError,
   SaveWarning,
@@ -28,11 +29,13 @@ import { prepare, restoreTab, saveProject, type Project } from "./projects";
 import {
   loginFlow,
   multiplayer,
+  request,
   routeId,
   useSharedEdits,
+  type Identity,
   type Room,
 } from "./multiplayer";
-import { ShareButton } from "./components/ShareButton";
+import { AccountButton, ShareButton } from "./components/ShareButton";
 import { useAutosave } from "./useAutosave";
 import { useAvailability } from "./offline";
 import { AppAccess, OfflineStatus } from "./components/AppAccess";
@@ -667,6 +670,29 @@ function App({
     { m, side, selected } = c;
   const [menu, open] = useState(false);
   const [palette, showPalette] = useState(false);
+  const [account, showAccount] = useState(false);
+  const [email, setEmail] = useState(room?.email);
+  const checkingAccount = account || c.library || c.sharing;
+  useEffect(() => {
+    // A session lookup must never hold up opening or saving a local model.
+    if (!multiplayer || room || checkingAccount) return;
+    let active = true;
+    const sync = () => {
+      if (navigator.onLine)
+        request<Identity>("session")
+          .then((user) => {
+            if (active) setEmail(user.email);
+          })
+          .catch(() => {});
+    };
+    sync();
+    window.addEventListener("focus", sync);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", sync);
+    };
+  }, [checkingAccount, room]);
+  const signIn = () => c.autosave.whenSaved(() => showAccount(true));
   const { isTable: table, isAgents: agents } = c;
   useEffect(() => {
     function search(e: KeyboardEvent) {
@@ -955,6 +981,12 @@ function App({
             <Plus />
             {agents ? "Add agent" : "Add object"}
           </button>
+          {multiplayer && c.guide !== "welcome" && (
+            <AccountButton
+              email={email}
+              open={email ? c.openLibrary : signIn}
+            />
+          )}
         </div>
       </nav>
       <main>
@@ -1011,6 +1043,7 @@ function App({
           <Guide
             mode={c.guide}
             openLibrary={multiplayer ? c.openLibrary : undefined}
+            signIn={multiplayer && !email ? signIn : undefined}
             blank={c.blank}
             importModel={c.createProject}
             previewFile={c.previewFile}
@@ -1063,6 +1096,17 @@ function App({
           <NameDialog request={c.dialog} close={() => c.ask(undefined)} />
         )}
         <Suspense fallback={null}>
+          {AccountDialog && account && (
+            <AccountDialog
+              close={() => showAccount(false)}
+              signedIn={(user) => {
+                showAccount(false);
+                setEmail(user.email);
+                if (c.guide === "welcome") c.openLibrary();
+                else c.notify("Signed in · This model is still private");
+              }}
+            />
+          )}
           {c.snapshots && <SnapshotDialogs c={c} view={c.snapshots} />}
           {ShareDialog && c.sharing && <ShareDialog c={c} />}
           {SyncWarning && room && <SyncWarning c={c} />}

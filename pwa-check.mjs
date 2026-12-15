@@ -22,7 +22,9 @@ for (const file of files) {
     const contents = await readFile("dist" + file, "utf8");
     expect(
       contents.includes("/api/open") ||
-        contents.includes("data-location-stats"),
+        contents.includes("data-location-stats") ||
+        contents.includes("Sign in to Objectify") ||
+        contents.includes("Sign in to collaborate"),
     ).toBe(false);
   }
 }

@@ -17,6 +17,25 @@ export function Avatar({ email, online }: { email: string; online?: boolean }) {
   );
 }
 
+export function AccountButton({
+  email,
+  open,
+}: {
+  email?: string;
+  open: () => void;
+}) {
+  return (
+    <button
+      className={s.accountButton}
+      aria-label={email ? "Account and projects" : "Sign in"}
+      title={email ? "Account and projects · " + email : "Sign in"}
+      onClick={open}
+    >
+      {email ? <Avatar email={email} /> : "Sign in"}
+    </button>
+  );
+}
+
 export function ShareButton({ c }: { c: Context }) {
   const peers = c.live.online.filter((email) => email !== c.room?.email);
   return (

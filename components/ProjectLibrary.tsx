@@ -45,7 +45,7 @@ import { Dialog, NameDialog } from "./Workspace";
 import { OfflineStatus } from "./AppAccess";
 import s from "./ProjectLibrary.module.scss";
 
-const AccountDialog =
+export const AccountDialog =
   multiplayer &&
   lazy(() => import("./Account").then((m) => ({ default: m.AccountDialog })));
 
@@ -291,6 +291,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
         <div className={s.body}>
           <header>
             <h1 id="library-heading">Projects</h1>
+            {multiplayer && !identity?.email && (
+              <button className={s.signIn} onClick={() => signIn(true)}>
+                Sign in
+              </button>
+            )}
             <div className={s.actions}>
               <ProjectFiles
                 disabled={busy}
@@ -512,13 +517,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
                       Sign out
                     </button>
                   </>
-                ) : identity ? (
-                  <button onClick={() => signIn(true)}>
-                    <Users />
-                    Sign in for shared projects
-                  </button>
                 ) : (
-                  "Private projects only · server offline"
+                  <>
+                    <Monitor />
+                    Private projects stay in this browser.
+                  </>
                 )}
               </span>
             ) : (
