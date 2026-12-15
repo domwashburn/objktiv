@@ -10,6 +10,7 @@ const files = new Set(
   (await readdir("dist", { recursive: true })).map((file) => "/" + file),
 );
 const types = {
+  ".txt": "text/plain",
   ".html": "text/html",
   ".js": "text/javascript",
   ".css": "text/css",
@@ -89,6 +90,13 @@ try {
   const library = () =>
     p.getByRole("dialog", { name: "Projects", exact: true });
   await p.goto(url);
+  await expect(p.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    "noindex, nofollow, noarchive",
+  );
+  const robots = await p.request.get(url + "/robots.txt");
+  expect(robots.headers()["content-type"]).toContain("text/plain");
+  expect((await robots.text()).trim()).toBe("User-agent: *\nDisallow: /");
   await p.bringToFront();
   await p.getByRole("dialog").waitFor();
   await p.evaluate(() => document.fonts.ready);
@@ -110,8 +118,11 @@ try {
       (r) => new URL(r.url).pathname,
     );
   });
+  // Fetch crawler policy from the host independently of offline app updates.
   expect(cached.sort()).toEqual(
-    [...files].filter((f) => types[extname(f)] && f !== "/sw.js").sort(),
+    [...files]
+      .filter((f) => types[extname(f)] && f !== "/sw.js" && f !== "/robots.txt")
+      .sort(),
   );
   if (!isWebkit) {
     const cdp = await ctx.newCDPSession(p);
