@@ -21,9 +21,21 @@ Private editing needs no account. Sign in from **Projects**, **Share** or a shar
 | --- | --- |
 | View or edit a teammate’s model | The owner invites your email from **Share** and sets your role. Sign in with that address. The invitation only covers that model and needs no beta code. |
 | Create shared models or take ownership | Sign in, choose **Projects → Beta access**, enter a beta invite code and choose **Activate beta access**. You can also enter the code from **Share**. |
-| Give a coworker beta access | As the beta administrator, choose **Projects → Beta invites → Generate invite code**. Copy the code before closing the dialog and send it privately. Anyone signed in can redeem it once within seven days. Unused codes can be revoked there. |
+| Give a coworker beta access | Choose **Projects → Admin → Invitations → Generate invite code**. Copy it immediately and send it privately. Anyone signed in can redeem it once within seven days. For an existing account, you can also grant beta access under **Users**. |
 
 The default local test administrator is `owner@example.test`. For SMTP, set `OBJECTIFY_BETA_ADMIN` to the administrator’s email address. Without it, no one can issue codes in SMTP mode. Administration gives no access to other people's models. Owners from the previous multiplayer build keep creator access. Codes are stored as hashes with a four-character hint. The six-digit email code signs you in and expires in ten minutes. A beta code starts with `OOUX-` and unlocks sharing for one account.
+
+### Administration
+
+Open [Admin](http://127.0.0.1:5273/admin) and sign in as `owner@example.test` using the [local test inbox](http://127.0.0.1:5273/local-inbox). You can also choose **Admin** in Projects while signed in with the configured administrator address. The server checks this address on every administrative request.
+
+- **Overview** shows verified accounts, accounts with unexpired sessions, open shared model connections, shared models, the local model estimate, SQLite database size and recent access and beta code changes. Refresh to get current numbers. The database size includes allocated pages for data and indexes and excludes the write-ahead log.
+- **Users** lets you search by email, grant beta access, revoke all sessions, suspend an account or restore it. Revocation disconnects live tabs and allows a fresh sign-in. Suspension also blocks new sign-ins until restored. The person's ownership and model permissions stay intact. Administrators cannot change their own account here.
+- **Invitations** lists unused beta codes and their expiry dates. Revoke unused codes here and see who redeemed a code. The full code appears only when generated. Earlier builds deleted redeemed and revoked codes, so their history cannot be recovered. Model owners still manage viewer and editor invitations inside each model.
+
+**Local model estimate.** Reporting starts off. In **Projects**, select your email and enable **Share an approximate local model count**. The setting applies to this browser profile across sign-ins. When a signed-in user opens or refreshes Projects, the browser can report the size range of its private library (0, 1–3, 4–9, 10–24, 25–49 or 50+). This excludes shared entries and versions. The request carries a random browser key and a range index. No private project IDs, names or contents are sent. The server verifies the session, stores a hash of the key with the range and update time, and keeps no account link in the count table.
+
+The overview adds the latest ranges from reporting browsers over 30 days and shows the number of contributors. A dash means there are no reports. A zero means reporting browsers had no private models. Separate profiles count independently, even if they contain copies of the same model. Turning reporting off removes the report when connected. If storage is cleared or removal cannot reach the server, the previous report ages out. Signed-out use and the standalone private build never submit counts.
 
 ### Optional Google and ChatGPT sign-in
 

@@ -12,10 +12,18 @@ export function beta(store, account, adminEmail) {
     : account.local
       ? "owner@example.test"
       : undefined;
-  const { sql } = store;
+  const { sql, record } = store;
+  function requireAdmin(email) {
+    requireThat(
+      email && email === admin,
+      403,
+      "Administrator access required.",
+    );
+  }
   function canOwn(email) {
     return (
       !!email &&
+      !store.suspended(email) &&
       (email === admin ||
         !!sql("SELECT betaAt FROM accounts WHERE email=?").get(email)?.betaAt)
     );
@@ -26,6 +34,18 @@ export function beta(store, account, adminEmail) {
       403,
       "Activate a beta invite code to start sharing models.",
     );
+  }
+  // Close an invitation in the same transaction as the account change. Only
+  // unused codes have a hash. Historical entries keep the four-character hint.
+  function close(invite, actor, redeemed) {
+    sql("INSERT INTO beta_history VALUES (?,?,?,?,?)").run(
+      invite.id,
+      invite.tail,
+      redeemed ? "Redeemed" : "Revoked",
+      Date.now(),
+      redeemed ? actor : null,
+    );
+    record(actor, redeemed ? "redeem" : "revoke", invite.tail);
   }
   function manage(action, email, body, ip) {
     if (action === "beta/redeem") {
@@ -38,10 +58,10 @@ export function beta(store, account, adminEmail) {
       return store.write(() => {
         requireThat(!canOwn(email), 409, "You already have beta access.");
         const used = sql(
-          "DELETE FROM beta_invites WHERE hash=? AND expires>?",
-        ).run(digest(code), Date.now());
+          "DELETE FROM beta_invites WHERE hash=? AND expires>? RETURNING id,tail",
+        ).get(digest(code), Date.now());
         requireThat(
-          used.changes,
+          used,
           400,
           "This beta code is invalid, expired or already used.",
         );
@@ -51,15 +71,11 @@ export function beta(store, account, adminEmail) {
             email,
           ).changes,
         );
+        close(used, email, true);
         return { beta: true };
       });
     }
-    requireThat(
-      email === admin,
-      403,
-      "Only the beta administrator can manage invite codes.",
-    );
-    sql("DELETE FROM beta_invites WHERE expires<=?").run(Date.now());
+    requireAdmin(email);
     let code;
     if (action === "beta/issue") {
       account.limit("beta:issue", 50);
@@ -68,25 +84,53 @@ export function beta(store, account, adminEmail) {
         (byte) => alphabet[byte & 31],
       ).join("");
       code = "OOUX-" + key.match(/.{4}/g).join("-");
-      sql("INSERT INTO beta_invites VALUES (?,?,?,?)").run(
-        randomUUID(),
-        digest("OOUX" + key),
-        key.slice(-4),
-        Date.now() + week,
-      );
+      const issuedId = randomUUID();
+      store.write(() => {
+        sql("INSERT INTO beta_invites VALUES (?,?,?,?)").run(
+          issuedId,
+          digest("OOUX" + key),
+          key.slice(-4),
+          Date.now() + week,
+        );
+        record(email, "issue", key.slice(-4));
+      });
     } else if (action === "beta/revoke") {
       requireThat(typeof body.id === "string");
-      sql("DELETE FROM beta_invites WHERE id=?").run(body.id);
+      store.write(() => {
+        const unused = sql(
+          "DELETE FROM beta_invites WHERE id=? AND expires>? RETURNING id,tail",
+        ).get(body.id, Date.now());
+        requireThat(
+          unused,
+          409,
+          "This code is no longer available. Refresh the list.",
+        );
+        close(unused, email, false);
+      });
     } else requireThat(action === "beta/list", 404);
+    const now = Date.now();
+    store.write(() => {
+      sql(
+        "INSERT INTO beta_history SELECT id,tail,'Expired',expires,NULL FROM beta_invites WHERE expires<=?",
+      ).run(now);
+      sql("DELETE FROM beta_invites WHERE expires<=?").run(now);
+      sql(
+        "DELETE FROM beta_history WHERE id IN (SELECT id FROM beta_history ORDER BY closedAt DESC LIMIT -1 OFFSET 100)",
+      ).run();
+    });
     return {
       code,
       invites: sql(
-        "SELECT id,tail,expires FROM beta_invites ORDER BY expires DESC",
+        "SELECT id,tail,expires FROM beta_invites WHERE expires>? ORDER BY expires DESC",
+      ).all(now),
+      history: sql(
+        "SELECT id,tail,closedAt,usedBy,status FROM beta_history ORDER BY closedAt DESC",
       ).all(),
     };
   }
   return {
     requireCreator,
+    requireAdmin,
     canOwn,
     manage,
     flags: (email) =>

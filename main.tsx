@@ -96,6 +96,10 @@ import {
   X,
 } from "lucide-react";
 import s from "./components/ui.module.scss";
+const Admin =
+  multiplayer &&
+  /^\/admin\/?$/.test(location.pathname) &&
+  lazy(() => import("./components/Admin"));
 const ShareDialog =
   multiplayer &&
   lazy(() =>
@@ -1103,7 +1107,11 @@ function openPrivate(project?: EditorProject) {
 }
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter basename={routeId ? "/p/" + routeId : "/"}>
-    {SharedRoute && routeId ? (
+    {Admin ? (
+      <Suspense fallback={null}>
+        <Admin />
+      </Suspense>
+    ) : SharedRoute && routeId ? (
       <Suspense fallback={null}>
         <SharedRoute id={routeId}>
           {(project, room) => (

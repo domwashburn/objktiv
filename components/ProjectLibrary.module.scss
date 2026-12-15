@@ -234,9 +234,20 @@ dialog.library {
       overflow-wrap: anywhere;
       min-width: 0;
     }
-    button {
+    button,
+    a {
       color: $accent;
       font-weight: 550;
+    }
+    button.account {
+      color: $muted;
+      white-space: normal;
+      text-align: left;
+      min-width: 0;
+      padding-inline: 0;
+      svg:last-child {
+        width: 14px;
+      }
     }
   }
   button.access {

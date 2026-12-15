@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Copy, Mail } from "lucide-react";
+import { ArrowRight, Check, Mail } from "lucide-react";
 import { Dialog } from "./Workspace";
 import {
   request,
@@ -7,6 +7,7 @@ import {
   type Identity,
   type Provider,
 } from "../multiplayer";
+import { countEnabled, setCountEnabled } from "../localCount";
 import s from "./Sharing.module.scss";
 
 export function useTask() {
@@ -36,7 +37,7 @@ export function Inbox() {
     </a>
   );
 }
-type Flow = "share" | "projects" | "join";
+type Flow = "share" | "projects" | "join" | "admin";
 type SignedIn = Identity & { email: string };
 
 function useLoginError() {
@@ -46,6 +47,8 @@ function useLoginError() {
   useEffect(() => {
     if (loginFlow()) history.replaceState(history.state, "", location.pathname);
   }, []);
+  if (error === "suspended")
+    return "This account is suspended. Contact the administrator.";
   if (error === "email")
     return "We couldn’t confirm this email address. Use an email code to continue.";
   if (error) return "Sign-in didn’t finish. Try again or use an email code.";
@@ -272,98 +275,58 @@ export function Redeem({
     </form>
   );
 }
-type Invites = {
-  code?: string;
-  invites: { id: string; tail: string; expires: number }[];
-};
-function BetaInvites({ email }: { email: string }) {
-  const [data, set] = useState<Invites>();
-  const [copied, copy] = useState(false);
-  const { run, busy, error } = useTask();
-  const update = (action: string, id?: string) =>
-    run(async () => {
-      const result = await request<Invites>("beta/" + action, {
-        as: email,
-        id,
-      });
-      set(result);
-      copy(false);
-    });
+function CountPreference({ total }: { total: number }) {
+  const [enabled, setEnabled] = useState(countEnabled);
   useEffect(() => {
-    update("list");
-  }, [email]);
+    const sync = () => setEnabled(countEnabled());
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+  const { busy, run, error } = useTask();
   return (
-    <>
-      <strong>Beta invites</strong>
-      <p>
-        Each code lets one person create and own shared models. It expires in
-        seven days. To invite a viewer or editor to one model, use Share in that
-        model.
-      </p>
-      <button
-        className={s.primary}
-        disabled={busy}
-        onClick={() => update("issue")}
-      >
-        Generate invite code
-      </button>
-      {data?.code && (
-        <div className={s.code}>
-          <div className={s.row}>
-            <input
-              aria-label="New beta invite code"
-              readOnly
-              value={data.code}
-              onFocus={(e) => e.target.select()}
-            />
-            <button
-              onClick={() =>
-                run(async () => {
-                  await navigator.clipboard.writeText(data.code!);
-                  copy(true);
-                })
+    <div className={s.preference}>
+      <label>
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={busy}
+          onChange={(e) => {
+            const next = e.target.checked;
+            setEnabled(next);
+            run(async () => {
+              try {
+                await setCountEnabled(next, total);
+              } catch {
+                throw new Error(
+                  next
+                    ? "Couldn’t send a count. Check browser storage and your connection."
+                    : "Couldn’t remove the last report. It expires within 30 days.",
+                );
+              } finally {
+                setEnabled(countEnabled());
               }
-            >
-              {copied ? (
-                <>
-                  <Check /> Copied
-                </>
-              ) : (
-                <>
-                  <Copy /> Copy code
-                </>
-              )}
-            </button>
-          </div>
-          <small>Copy this code now. You won’t see the full code again.</small>
-        </div>
-      )}
+            });
+          }}
+        />
+        Share an approximate local model count
+      </label>
+      <small>
+        This browser sends a range (such as 1–3) and a random key when a
+        signed-in user opens Projects. Reports expire after 30 days. Model
+        names, IDs and contents stay private.
+      </small>
       {error}
-      {data && data.invites.length > 0 && (
-        <>
-          <small>Unused codes</small>
-          <div className={s.list}>
-            {data.invites.map(({ id, tail, expires }) => (
-              <div key={id} className={s.row}>
-                <code>•••• {tail}</code>
-                <small>Expires {new Date(expires).toLocaleDateString()}</small>
-                <button
-                  disabled={busy}
-                  aria-label={"Revoke code ending in " + tail}
-                  onClick={() => update("revoke", id)}
-                >
-                  Revoke
-                </button>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </>
+    </div>
   );
 }
 
-export function AccountDialog({ close }: { close: () => void }) {
+export function AccountDialog({
+  close,
+  total,
+}: {
+  close: () => void;
+  total?: number;
+}) {
   const { me, prompt, activate } = useAccount("projects", close);
   return (
     <Dialog title="Shared projects" className={s.share} close={close}>
@@ -374,15 +337,14 @@ export function AccountDialog({ close }: { close: () => void }) {
             <p>
               Signed in as <b>{me.email}</b>
             </p>
-            {me.admin ? (
-              <BetaInvites email={me.email} />
-            ) : me.beta ? (
+            {me.beta ? (
               <div className={s.success} role="status">
                 <Check /> Beta access active. You can share your own models.
               </div>
             ) : (
               <Redeem me={me} activate={activate} />
             )}
+            {total !== undefined && <CountPreference total={total} />}
             <button onClick={close}>
               View projects <ArrowRight />
             </button>

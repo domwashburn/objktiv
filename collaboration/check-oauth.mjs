@@ -27,6 +27,7 @@ export async function checkOAuth({
   url,
   origin,
   editor,
+  owner,
   shot,
   synced,
   click,
@@ -181,7 +182,24 @@ export async function checkOAuth({
   );
   await expect(p.getByRole("button", { name: "Beta access" })).toBeVisible();
   await expect(p.getByRole("article")).toHaveCount(1);
+  await post("logout");
+  await p.goto(origin + "/admin");
+  claims = { sub: "test-admin", email: owner, hd: "example.test" };
+  await click(p, "Continue with Google");
+  await p.getByText("Live connections").waitFor();
+  expect(p.url()).toBe(origin + "/admin");
+  expect((await session()).admin).toBe(true);
+  const target = "new@example.test";
+  expect((await post("admin/suspend", { email: target })).status()).toBe(200);
+  await click(p, "Sign out");
+  claims = { sub: "new-creator", email: target };
+  await click(p, "Continue with ChatGPT");
+  await expect(p.getByRole("alert")).toContainText("suspended");
+  expect((await session()).email).toBeUndefined();
   await p.close();
+  console.log(
+    "Admin OAuth return, sign-out and suspended provider sign-in passed",
+  );
   console.log(
     "Google and ChatGPT callbacks, invite route, beta gate, email fallback and private project return passed using mock providers",
   );

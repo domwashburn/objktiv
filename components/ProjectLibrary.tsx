@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   Ellipsis,
@@ -27,6 +28,7 @@ import {
   type Identity,
   type LibraryEntry,
 } from "../multiplayer";
+import { reportLocalCount } from "../localCount";
 import { ProjectFiles } from "./ProjectFiles";
 import {
   deleteProject,
@@ -173,11 +175,13 @@ export function ProjectLibrary({ c }: { c: Context }) {
   };
   async function refresh() {
     try {
-      setProjects(await listProjects());
+      const saved = await listProjects();
+      setProjects(saved);
       if (multiplayer) {
         try {
           const user = await request<Identity>("session");
           identify(user);
+          if (user.email) void reportLocalCount(saved.length).catch(() => {});
           setShared(
             user.email
               ? (await request<{ items: LibraryEntry[] }>("library")).items
@@ -481,11 +485,21 @@ export function ProjectLibrary({ c }: { c: Context }) {
               <span className={s.local}>
                 {identity?.email ? (
                   <>
-                    <Users /> <span>{identity.email}</span>
-                    {(identity.admin || !identity.beta) && (
-                      <button onClick={() => signIn(true)}>
-                        {identity.admin ? "Beta invites" : "Beta access"}
-                      </button>
+                    <button
+                      className={s.account}
+                      aria-label="Account settings"
+                      title="Account settings"
+                      onClick={() => signIn(true)}
+                    >
+                      <Users /> <span>{identity.email}</span> <ChevronDown />
+                    </button>
+                    {identity.admin && (
+                      <a href="/admin" target="_blank" rel="noopener">
+                        Admin
+                      </a>
+                    )}
+                    {!identity.beta && (
+                      <button onClick={() => signIn(true)}>Beta access</button>
                     )}
                     <button
                       onClick={() =>
@@ -537,6 +551,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
       {AccountDialog && login && (
         <Suspense fallback={null}>
           <AccountDialog
+            total={projects?.length}
             close={() => {
               signIn(false);
               refresh();

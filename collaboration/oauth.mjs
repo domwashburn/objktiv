@@ -1,5 +1,5 @@
 import * as oidc from "openid-client";
-import { address } from "./auth.mjs";
+import { address, Suspended } from "./auth.mjs";
 import { Problem, requireThat } from "./store.mjs";
 
 // The client can select a provider but never supply its issuer or callbacks.
@@ -43,13 +43,16 @@ export function oauth(origin, env = process.env) {
       400,
       "That sign-in option is unavailable. Use email instead.",
     );
-    requireThat(
-      typeof path === "string" &&
-        /^\/(?:p\/[0-9a-f-]{36}\/?)?(?:table|agents(?:\/[a-zA-Z0-9_-]+){0,2})?$/.test(
-          path,
-        ),
-    );
-    requireThat(["share", "projects", "join"].includes(flow));
+    if (flow === "admin") requireThat(path === "/admin" || path === "/admin/");
+    else {
+      requireThat(
+        typeof path === "string" &&
+          /^\/(?:p\/[0-9a-f-]{36}\/?)?(?:table|agents(?:\/[a-zA-Z0-9_-]+){0,2})?$/.test(
+            path,
+          ),
+      );
+      requireThat(["share", "projects", "join"].includes(flow));
+    }
     client.discovery ??= oidc
       .discovery(
         new URL(client.issuer),
@@ -149,6 +152,7 @@ export function oauth(origin, env = process.env) {
       });
       return destination;
     } catch (error) {
+      if (error instanceof Suspended) return destination + "&error=suspended";
       // Neither authorization codes nor provider error details go to logs or the app.
       return (
         destination +

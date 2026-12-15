@@ -1,6 +1,7 @@
 import { chromium, expect } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { storage } from "./store.mjs";
+import { checkAdmin } from "./check-admin.mjs";
 import { checkOAuth } from "./check-oauth.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -197,6 +198,8 @@ try {
     }),
   ).toBe(400);
   expect(await post(a, "beta/issue", {})).toBe(401);
+  expect(await post(a, "admin/overview", {})).toBe(401);
+  expect(await post(a, "local-count", {})).toBe(401);
   await verify(a, owner);
   await click(a, "Start sharing");
   await a.getByLabel("Invite by email").waitFor();
@@ -370,18 +373,23 @@ try {
   await expect(
     a.getByRole("button", { name: "Open shared File management" }),
   ).toBeVisible();
-  await click(a, "Beta invites");
-  await click(a, "Generate invite code");
-  const codeInput = a.getByLabel("New beta invite code");
+  const popup = a.waitForEvent("popup");
+  await tab(a, "Admin");
+  const admin = await popup;
+  admin.setDefaultTimeout(7500);
+  await admin.getByText("Live connections").waitFor();
+  await click(admin, "Invitations");
+  await click(admin, "Generate invite code");
+  const codeInput = admin.getByLabel("New beta invite code");
   const revoked = await codeInput.inputValue();
   expect(revoked).toMatch(/^OOUX(-[A-Z0-9]{4}){3}$/);
-  await click(a, "Revoke code ending in " + revoked.slice(-4));
+  await click(admin, "Revoke code ending in " + revoked.slice(-4));
   await expect(codeInput).toHaveCount(0);
   expect(await post(b, "beta/redeem", { code: revoked })).toBe(400);
-  await click(a, "Generate invite code");
+  await click(admin, "Generate invite code");
   const betaCode = await codeInput.inputValue();
-  await shot(a, "beta-admin");
-  await click(a, "View projects");
+  await shot(admin, "beta-admin");
+  await admin.close();
   await click(a, "Close projects");
   const localCopy = await a.evaluate(async (id) => {
     const get = (req) =>
@@ -606,7 +614,24 @@ try {
   expect(await post(a, "access", { id })).toBe(403);
   await a.reload();
   await expect(a.getByRole("alert")).toContainText("invited");
-  await checkOAuth({ page, url, origin, editor, shot, synced, click });
+  await checkAdmin({
+    a,
+    b,
+    c,
+    id,
+    page,
+    origin,
+    owner,
+    editor,
+    shot,
+    click,
+    post,
+    verify,
+    synced,
+    betaCode,
+    database: join(data, "collaboration.sqlite"),
+  });
+  await checkOAuth({ page, url, origin, editor, owner, shot, synced, click });
   expect(errors).toEqual([]);
   console.log(
     "Ownership transfer, immediate revocation and fresh access checks passed",

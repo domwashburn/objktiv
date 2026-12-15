@@ -335,8 +335,7 @@ nav button.trigger.trigger {
 }
 
 .body.body {
-  .providers,
-  .code {
+  .providers {
     display: grid;
     gap: 8px;
     min-width: 0;
@@ -378,8 +377,23 @@ nav button.trigger.trigger {
       background: $line;
     }
   }
-  .code input {
-    font-family: monospace;
-    min-width: 0;
+  .preference {
+    display: grid;
+    gap: 6px;
+    border-top: 1px solid $line;
+    padding-top: 15px;
+    label {
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      gap: 9px;
+    }
+    input {
+      width: 16px;
+      height: 16px;
+      flex: none;
+      margin: 0;
+      accent-color: $accent;
+    }
   }
 }

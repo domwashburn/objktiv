@@ -8,6 +8,7 @@ import { applyChanges, ConcurrentEdit } from "../changes.ts";
 import { storage, requireThat, Problem, checked, maxBytes } from "./store.mjs";
 import { auth, address } from "./auth.mjs";
 import { beta } from "./beta.mjs";
+import { administration } from "./admin.mjs";
 import { oauth } from "./oauth.mjs";
 
 const port = Number(process.env.PORT || 5273);
@@ -142,6 +143,8 @@ async function route(action, body, req, res) {
     401,
     "Sign in to continue.",
   );
+  if (action === "local-count") return admin.report(email, body);
+  if (action.startsWith("admin/")) return admin.manage(action, email, body);
   if (action.startsWith("beta/"))
     return access.manage(action, email, body, req.socket.remoteAddress);
   if (action === "library")
@@ -381,7 +384,7 @@ async function handle(req, res) {
   requireThat(["GET", "HEAD"].includes(req.method), 405);
   const file = siteFiles.has(path)
     ? path
-    : /^\/(?:p\/[a-f0-9-]{36}\/?(?:table|agents(?:\/.*)?)?|table|agents(?:\/.*)?)?$/.test(
+    : /^\/(?:admin\/?|p\/[a-f0-9-]{36}\/?(?:table|agents(?:\/.*)?)?|table|agents(?:\/.*)?)?$/.test(
           path,
         )
       ? "/index.html"
@@ -426,6 +429,7 @@ const sockets = new WebSocketServer({
   maxPayload: maxBytes * 2 + 8192,
   perMessageDeflate: false,
 });
+const admin = administration(store, account, access, sockets, disconnect);
 server.on("upgrade", (req, socket, head) => {
   socket.on("error", () => socket.destroy());
   try {

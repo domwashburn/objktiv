@@ -62,6 +62,18 @@ export function storage(filename) {
     CREATE TABLE IF NOT EXISTS accounts (
       email TEXT PRIMARY KEY, betaAt INTEGER
     );
+    CREATE INDEX IF NOT EXISTS sessionsByEmail ON sessions(email,expires);
+    CREATE INDEX IF NOT EXISTS byOwner ON projects(owner);
+    CREATE TABLE IF NOT EXISTS suspensions (
+      email TEXT PRIMARY KEY REFERENCES accounts(email), suspendedAt INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS admin_events (
+      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS local_counts (
+      hash TEXT PRIMARY KEY, bucket INTEGER NOT NULL, updated INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS countExpiry ON local_counts(updated);
     CREATE TABLE IF NOT EXISTS identities (
       issuer TEXT NOT NULL, client TEXT NOT NULL, subject TEXT NOT NULL,
       email TEXT NOT NULL REFERENCES accounts(email),
@@ -69,6 +81,10 @@ export function storage(filename) {
     );
     CREATE TABLE IF NOT EXISTS beta_invites (
       id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, tail TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS beta_history (
+      id TEXT PRIMARY KEY, tail TEXT NOT NULL, status TEXT NOT NULL,
+      closedAt INTEGER NOT NULL, usedBy TEXT
     );
     -- Preserve owners and signed-in editors from the pre-beta schema.
     INSERT OR IGNORE INTO accounts SELECT DISTINCT owner,unixepoch()*1000 FROM projects;
@@ -105,6 +121,19 @@ export function storage(filename) {
       throw e;
     }
   }
+  function record(actor, action, target) {
+    sql("INSERT INTO admin_events(at,actor,action,target) VALUES(?,?,?,?)").run(
+      Date.now(),
+      actor,
+      action,
+      target,
+    );
+    sql(
+      "DELETE FROM admin_events WHERE id <= (SELECT MAX(id)-100 FROM admin_events)",
+    ).run();
+  }
+  const suspended = (email) =>
+    !!sql("SELECT 1 FROM suspensions WHERE email=?").get(email);
   const meta = (id) =>
     sql(
       "SELECT owner,title,revision,updated,checkpoint FROM projects WHERE id=?",
@@ -248,6 +277,8 @@ export function storage(filename) {
   return {
     sql,
     write,
+    record,
+    suspended,
     access,
     member,
     create,

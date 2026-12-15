@@ -7,6 +7,11 @@ import {
 import { requireThat, Problem } from "./store.mjs";
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const ttl = 10 * 60 * 1000;
+export class Suspended extends Problem {
+  constructor() {
+    super(403, "This account is suspended. Contact the administrator.");
+  }
+}
 export function address(input) {
   const email = typeof input === "string" ? input.trim().toLowerCase() : "";
   requireThat(
@@ -42,7 +47,9 @@ export function auth(store, origin, smtp) {
     return {
       hash,
       ...store
-        .sql("SELECT email,expires FROM sessions WHERE hash=? AND expires>?")
+        .sql(
+          "SELECT email,expires FROM sessions WHERE hash=? AND expires>? AND NOT EXISTS (SELECT 1 FROM suspensions WHERE email=sessions.email)",
+        )
         .get(hash, Date.now()),
     };
   }
@@ -133,6 +140,7 @@ export function auth(store, origin, smtp) {
       seconds = 7 * 86400;
     const { sql } = store;
     store.write(() => {
+      if (store.suspended(email)) throw new Suspended();
       sql("INSERT OR IGNORE INTO accounts(email) VALUES(?)").run(email);
       if (identity) {
         // Never reassign a subject or replace an existing provider link by email.
