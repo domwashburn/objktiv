@@ -10,8 +10,9 @@
     "test:pwa": "npm run build && node pwa-check.mjs",
     "build": "tsc --noEmit && vite build --configLoader native",
     "build:multiplayer": "tsc --noEmit && vite build --configLoader native --mode multiplayer --outDir dist-live",
+    "build:preview": "npm run build:multiplayer && node collaboration/verify-preview.mjs",
     "multiplayer": "npm run build:multiplayer && node --env-file-if-exists=.env.local collaboration/server.mjs",
-    "test:multiplayer": "npm run build:multiplayer && node collaboration/check-security.mjs && node collaboration/check.mjs",
+    "test:multiplayer": "npm run build:multiplayer && node collaboration/check-security.mjs && node collaboration/check-neon.mjs && node collaboration/check.mjs",
     "test:security": "node collaboration/check-security.mjs"
   },
   "keywords": [],

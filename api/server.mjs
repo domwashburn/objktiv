@@ -16,11 +16,15 @@ function hosted() {
     MAIL_FROM,
     OBJECTIFY_BETA_ADMIN,
   } = process.env;
+  // The shared Neon email sender is for protected preview testing only.
+  const neonAuthUrl =
+    process.env.VERCEL_ENV === "preview" && !SMTP_URL
+      ? process.env.NEON_AUTH_BASE_URL
+      : undefined;
   if (
     !DATABASE_URL ||
     !DATABASE_URL_UNPOOLED ||
-    !SMTP_URL ||
-    !MAIL_FROM ||
+    (!neonAuthUrl && (!SMTP_URL || !MAIL_FROM)) ||
     !OBJECTIFY_BETA_ADMIN ||
     (!OBJECTIFY_ORIGIN && !VERCEL_URL)
   )
@@ -37,8 +41,12 @@ function hosted() {
     pooled.user !== direct.user
   )
     return;
-  return application({ origin, store: postgres(pooled, direct), vercel: true })
-    .server;
+  return application({
+    origin,
+    store: postgres(pooled, direct),
+    vercel: true,
+    neonAuthUrl,
+  }).server;
 }
 function unavailable() {
   const server = createServer((req, res) => {

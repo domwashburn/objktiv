@@ -5,12 +5,19 @@ import { requireThat, Problem } from "./store.mjs";
 import { protect, safePath } from "./security.mjs";
 import { realtime } from "./realtime.mjs";
 import { auth, address } from "./auth.mjs";
+import { neonOtp } from "./neon-otp.mjs";
 import { beta } from "./beta.mjs";
 import { administration } from "./admin.mjs";
 import { geography } from "./geography.mjs";
 import { oauth } from "./oauth.mjs";
 
-export function application({ origin, store, serve, vercel = false }) {
+export function application({
+  origin,
+  store,
+  serve,
+  vercel = false,
+  neonAuthUrl,
+}) {
   const { sql } = store;
   const secure = origin.startsWith("https://");
   const host = new URL(origin).host;
@@ -21,8 +28,8 @@ export function application({ origin, store, serve, vercel = false }) {
   );
   const { SMTP_URL, MAIL_FROM } = process.env;
   if (
-    (SMTP_URL && !MAIL_FROM) ||
-    ((secure || vercel) && (!SMTP_URL || !MAIL_FROM)) ||
+    (SMTP_URL && (!MAIL_FROM || neonAuthUrl)) ||
+    ((secure || vercel) && !neonAuthUrl && !SMTP_URL) ||
     (vercel &&
       (!secure || !store.listen || serve || !process.env.OBJECTIFY_BETA_ADMIN))
   )
@@ -51,12 +58,14 @@ export function application({ origin, store, serve, vercel = false }) {
     });
   }
   const smtp = SMTP_URL ? transport(SMTP_URL) : null;
-  const account = auth(store, origin, smtp);
+  const otp = neonAuthUrl ? neonOtp(neonAuthUrl, origin) : null;
+  const account = auth(store, origin, smtp, otp);
   const access = beta(store, account, process.env.OBJECTIFY_BETA_ADMIN);
   const login = oauth(origin, store);
   const session = async (email) => ({
     email,
     local: account.local,
+    manualInvites: Boolean(otp),
     providers: login.providers,
     ...(await access.flags(email)),
   });
@@ -195,11 +204,12 @@ export function application({ origin, store, serve, vercel = false }) {
         409,
         "This person already has access. Change their role under People with access.",
       );
-      // An invitation becomes visible only after delivery succeeds. A failed
-      // send rolls back the grant, including races with another owner action.
+      // The preview grants access by address. Owners deliver the link. With
+      // SMTP configured, a failed invitation still rolls back the grant.
       await sql(
         "INSERT INTO members(project,email,role) VALUES(?,?,?) ON CONFLICT DO NOTHING",
       ).run(id, to, role);
+      if (otp) return { manualInvites: true };
       await account.invite(to, email, id, role);
       return {};
     }

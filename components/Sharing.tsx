@@ -85,7 +85,8 @@ function Manage({ room }: { room: Room }) {
   const { owner, members, online } = useRoom(room);
   const [inviteRole, setInviteRole] = useState<InviteRole>("viewer");
   const [email, setEmail] = useState("");
-  const [local, setLocal] = useState(false);
+  const [session, setSession] = useState<Identity>();
+  const manual = session?.manualInvites;
   const [status, setStatus] = useState("");
   const [menu, open] = useState("");
   const [confirm, setConfirm] = useState<{
@@ -95,7 +96,7 @@ function Manage({ room }: { room: Room }) {
   const { busy, error, run } = useTask();
   useEffect(() => {
     request<Identity>("session")
-      .then((m) => setLocal(m.local))
+      .then(setSession)
       .catch(() => {});
   }, []);
   const isOwner = owner === room.email;
@@ -116,11 +117,18 @@ function Manage({ room }: { room: Room }) {
   const invite = (email: string, role: InviteRole) =>
     run(async () => {
       setStatus("");
-      await room.call("invite", { email, role });
+      const result = await room.call<{ manualInvites?: boolean }>("invite", {
+        email,
+        role,
+      });
       setEmail("");
       setInviteRole("viewer");
       open("");
-      setStatus("Invitation sent to " + email);
+      setStatus(
+        result.manualInvites
+          ? email + " now has access. Copy the link and send it to them."
+          : "Invitation sent to " + email,
+      );
     });
   if (confirm && isOwner) {
     const transfer = confirm.action === "transfer";
@@ -162,6 +170,12 @@ function Manage({ room }: { room: Room }) {
   }
   return (
     <>
+      {isOwner && manual && (
+        <p>
+          Add an email address, then send the private link yourself. Each person
+          signs in with their own email code.
+        </p>
+      )}
       {isOwner && (
         <form
           className={s.invite}
@@ -171,7 +185,7 @@ function Manage({ room }: { room: Room }) {
           }}
         >
           <label>
-            Invite by email
+            {manual ? "Email address" : "Invite by email"}
             <input
               type="email"
               required
@@ -193,7 +207,7 @@ function Manage({ room }: { room: Room }) {
             </select>
           </label>
           <button className={s.primary} disabled={busy || !email.trim()}>
-            Invite
+            {manual ? "Add" : "Invite"}
           </button>
         </form>
       )}
@@ -215,7 +229,9 @@ function Manage({ room }: { room: Room }) {
                 <span title={person.email}>
                   {person.email}
                   {self && " (you)"}
-                  {!person.joined && <small>Invited</small>}
+                  {!person.joined && (
+                    <small>{manual ? "Not joined" : "Invited"}</small>
+                  )}
                 </span>
                 {isOwner && !self ? (
                   <button
@@ -254,7 +270,7 @@ function Manage({ room }: { room: Room }) {
                       Make owner
                     </button>
                   )}
-                  {!person.joined && (
+                  {!manual && !person.joined && (
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -309,7 +325,7 @@ function Manage({ room }: { room: Room }) {
           </div>
         ))}
       <footer>
-        {local && <Inbox />}
+        {session?.local && <Inbox />}
         <button
           onClick={() =>
             run(async () => {

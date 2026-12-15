@@ -30,11 +30,13 @@
 !collaboration/auth.mjs
 !collaboration/beta.mjs
 !collaboration/geography.mjs
+!collaboration/neon-otp.mjs
 !collaboration/oauth.mjs
 !collaboration/postgres.mjs
 !collaboration/realtime.mjs
 !collaboration/security.mjs
 !collaboration/store.mjs
+!collaboration/verify-preview.mjs
 !collaboration/countRanges.ts
 **/.*
 **/.*/**

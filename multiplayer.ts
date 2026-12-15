@@ -13,6 +13,7 @@ export type Provider = "google" | "chatgpt";
 export type Identity = {
   email?: string;
   local: boolean;
+  manualInvites?: boolean;
   providers: Provider[];
   beta?: boolean;
   admin?: boolean;

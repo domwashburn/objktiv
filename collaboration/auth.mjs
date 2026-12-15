@@ -23,8 +23,8 @@ export function address(input) {
   return email;
 }
 
-export function auth(store, origin, smtp) {
-  const local = !smtp;
+export function auth(store, origin, smtp, otp) {
+  const local = !smtp && !otp;
   const secure = origin.startsWith("https:");
   const name = (secure ? "__Host-" : "") + "objectify_session";
   const mailbox = [];
@@ -96,23 +96,27 @@ export function auth(store, origin, smtp) {
     await limit("address:" + ip, 60);
     await limit("mail:" + email, 6);
     await clean();
-    const code = randomInt(1_000_000).toString().padStart(6, "0");
+    const code = otp
+      ? undefined
+      : randomInt(1_000_000).toString().padStart(6, "0");
     const challenge = randomBytes(24).toString("hex");
     // Keep only a digest of the random browser challenge. A dump of this
     // table alone cannot be used to guess a six-digit code offline.
     await sql("INSERT INTO challenges VALUES(?,?,?,?,5)").run(
       digest(challenge),
       email,
-      digest(challenge + code),
+      otp ? "neon-otp" : digest(challenge + code),
       Date.now() + ttl,
     );
     try {
-      await send(
-        email,
-        "Your Objectify code",
-        code +
-          " is your one-time sign-in code. It expires in 10 minutes. If you didn't request it, ignore this message.",
-      );
+      if (otp) await otp.request(email);
+      else
+        await send(
+          email,
+          "Your Objectify code",
+          code +
+            " is your one-time sign-in code. It expires in 10 minutes. If you didn't request it, ignore this message.",
+        );
     } catch (err) {
       await sql("DELETE FROM challenges WHERE hash=?").run(digest(challenge));
       throw err;
@@ -136,10 +140,13 @@ export function auth(store, origin, smtp) {
     requireThat(
       typeof code === "string" &&
         /^\d{6}$/.test(code) &&
-        timingSafeEqual(
-          Buffer.from(digest(challenge + code)),
-          Buffer.from(item.proof),
-        ),
+        (otp
+          ? item.proof === "neon-otp" && (await otp.verify(item.email, code))
+          : item.proof.length === 64 &&
+            timingSafeEqual(
+              Buffer.from(digest(challenge + code)),
+              Buffer.from(item.proof),
+            )),
       401,
       "Invalid code. Check the latest message or request a new code.",
     );

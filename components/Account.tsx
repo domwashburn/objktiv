@@ -55,7 +55,7 @@ function useLoginError() {
 }
 
 function Verify({
-  me: { local, providers },
+  me: { local, providers, manualInvites },
   flow,
   loginError,
   done,
@@ -104,8 +104,10 @@ function Verify({
       {challenge ? (
         <>
           <p>
-            Enter the six-digit code for <b>{email}</b>. It expires in ten
-            minutes.
+            Enter the six-digit code for <b>{email}</b>.{" "}
+            {manualInvites
+              ? "Look for an Objectify Beta email from Neon."
+              : "It expires in ten minutes."}
           </p>
           {local && <Inbox />}
           <label>
@@ -206,7 +208,12 @@ export function useAccount(flow: Flow, onLogin?: () => void) {
   const signOut = () =>
     run(async () => {
       await request("logout");
-      if (me) set({ local: me.local, providers: me.providers });
+      if (me)
+        set({
+          local: me.local,
+          providers: me.providers,
+          manualInvites: me.manualInvites,
+        });
     });
 
   const meSignedIn: SignedIn | undefined = me?.email
