@@ -76,7 +76,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   const route =
     request.mode === "navigate" &&
-    /^\/(?:table\/?|agents(?:\/.*)?)?$/.test(url.pathname);
+    /^\/(?:table\/?|agents(?:\/[\w-]+){0,2}\/?)?$/.test(url.pathname);
   const path = route ? "/index.html" : url.pathname;
   if (!resources.has(path)) return;
   event.respondWith(

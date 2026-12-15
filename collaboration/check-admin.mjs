@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { inspect } from "./test-db.mjs";
 import { expect } from "@playwright/test";
 import { exploreSample } from "../sample.mjs";
 
@@ -121,18 +121,19 @@ export async function checkAdmin({
   expect((await overview()).local).toEqual({ browsers: 2, min: 51, max: null });
   const { code: expired } = await query("beta/issue");
   // Age only the temporary test database so expiry checks don't depend on a timer.
-  const db = new DatabaseSync(database);
+  const db = inspect(database);
   try {
     expect(
-      db
-        .prepare("SELECT count(*) AS n FROM local_counts WHERE hash IN (?,?)")
-        .get(token, extra).n,
+      (
+        await db
+          .sql("SELECT count(*) AS n FROM local_counts WHERE hash IN (?,?)")
+          .get(token, extra)
+      ).n,
     ).toBe(0);
-    db.exec(
-      "UPDATE beta_invites SET expires=0; UPDATE local_counts SET updated=0 WHERE bucket=5",
-    );
+    await db.sql("UPDATE beta_invites SET expires=0").run();
+    await db.sql("UPDATE local_counts SET updated=0 WHERE bucket=5").run();
   } finally {
-    db.close();
+    await db.close();
   }
   expect((await overview()).local).toEqual({ browsers: 1, min: 1, max: 3 });
   expect(await post(c, "beta/redeem", { code: expired })).toBe(400);

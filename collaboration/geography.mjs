@@ -73,13 +73,13 @@ function breakdown(totals, label) {
   return rows;
 }
 
-export function geography({ sql }, secret) {
+export function geography({ sql }, secret, vercel = false) {
   const key = Buffer.from(secret || "");
-  const enabled = key.length > 0;
+  const enabled = vercel || key.length > 0;
   const purge = () =>
     sql("DELETE FROM location_opens WHERE day < ?").run(today() - 29);
 
-  function record(headers) {
+  async function record(headers) {
     if (
       !enabled ||
       headers.cookie ||
@@ -89,26 +89,34 @@ export function geography({ sql }, secret) {
     )
       return;
     const supplied = Buffer.from(headers["x-objectify-geo-key"] || "");
-    if (supplied.length !== key.length || !timingSafeEqual(supplied, key))
+    if (
+      !vercel &&
+      (supplied.length !== key.length || !timingSafeEqual(supplied, key))
+    )
       return;
 
     // Only accept coarse codes overwritten by the trusted ingress. Never
     // geolocate an IP, or take a location from the request body or URL.
-    const cc = (headers["x-objectify-country"] || "").toUpperCase();
-    const region = (headers["x-objectify-region"] || "").toUpperCase();
+    const cc = (
+      headers[vercel ? "x-vercel-ip-country" : "x-objectify-country"] || ""
+    ).toUpperCase();
+    const region = (
+      headers[vercel ? "x-vercel-ip-country-region" : "x-objectify-region"] ||
+      ""
+    ).toUpperCase();
     const country =
       /^[A-Z]{2}$/.test(cc) && cc !== "ZZ" && names.of(cc) ? cc : "";
     const state =
       country === "US" && Object.hasOwn(states, region) ? region : "";
-    sql(`INSERT INTO location_opens(day,country,state,opens) VALUES(?,?,?,1)
-      ON CONFLICT(day,country,state) DO UPDATE SET opens=opens+1`).run(
+    await sql(`INSERT INTO location_opens(day,country,state,opens) VALUES(?,?,?,1)
+      ON CONFLICT(day,country,state) DO UPDATE SET opens=location_opens.opens+1`).run(
       today(),
       country,
       state,
     );
   }
 
-  function summary() {
+  async function summary() {
     if (!enabled) return null;
     const countries = new Map(),
       regions = new Map();
@@ -117,8 +125,8 @@ export function geography({ sql }, secret) {
       country,
       state,
       opens,
-    } of sql(`SELECT country,state,SUM(opens) AS opens
-      FROM location_opens WHERE day >= ? GROUP BY country,state`).iterate(
+    } of await sql(`SELECT country,state,SUM(opens) AS opens
+      FROM location_opens WHERE day >= ? GROUP BY country,state`).all(
       today() - 29,
     )) {
       countries.set(country, (countries.get(country) ?? 0) + opens);

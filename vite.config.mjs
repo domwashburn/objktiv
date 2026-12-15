@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { siteFiles, safePath } from "./collaboration/security.mjs";
 import { defineConfig } from "vite";
 
 // Build the offline list from actual outputs, including CSS, lazy chunks,
@@ -14,6 +15,8 @@ export default defineConfig({
         ".env.*",
         "*.{crt,pem}",
         "**/.git/**",
+        "**/.vercel/**",
+        "**/*.{sqlite,sqlite3,db,key,sql}",
         "**/.objectify-live/**",
         "**/.herenow/**",
       ],
@@ -21,9 +24,35 @@ export default defineConfig({
   },
   plugins: [
     {
+      name: "objectify-public-files",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          // Vite uses this directory for optimized dependencies during development.
+          const path = req.url.replace(
+            /^\/node_modules\/(?:\.vite\/deps\/)?/,
+            "/",
+          );
+          if (!safePath(path)) return res.writeHead(404).end();
+          next();
+        });
+      },
+      buildStart() {
+        siteFiles("public", true);
+      },
+      transformIndexHtml(html, ctx) {
+        if (
+          !ctx.server &&
+          process.env.VERCEL === "1" &&
+          process.env.OBJECTIFY_LOCATION_STATS === "1"
+        )
+          return html.replace("<html ", "<html data-location-stats ");
+      },
+    },
+    {
       name: "objectify-offline",
       apply: "build",
       async writeBundle({ dir }, bundle) {
+        siteFiles(dir);
         const worker = await readFile(
           new URL("./pwa/worker.js", import.meta.url),
           "utf8",

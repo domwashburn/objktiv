@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build --configLoader native",
     "build:multiplayer": "tsc --noEmit && vite build --configLoader native --mode multiplayer --outDir dist-live",
     "multiplayer": "npm run build:multiplayer && node --env-file-if-exists=.env.local collaboration/server.mjs",
-    "test:multiplayer": "npm run build:multiplayer && node collaboration/check.mjs"
+    "test:multiplayer": "npm run build:multiplayer && node collaboration/check-security.mjs && node collaboration/check.mjs",
+    "test:security": "node collaboration/check-security.mjs"
   },
   "keywords": [],
   "author": "",
@@ -32,6 +33,7 @@
     "nodemailer": "^10.6.7",
     "openid-client": "^6.9.1",
     "papaparse": "^5.7.1",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.7",

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { inspect } from "./test-db.mjs";
 
 export const testGeoKey = randomBytes(32).toString("hex");
 
@@ -111,23 +111,26 @@ export async function checkLocations({
         }),
       ).toBe(204);
   }
-  const db = new DatabaseSync(database);
+  const db = inspect(database);
   try {
+    const columns = db.listen
+      ? "SELECT column_name AS name FROM information_schema.columns WHERE table_name='location_opens' ORDER BY ordinal_position"
+      : "PRAGMA table_info(location_opens)";
+    expect((await db.sql(columns).all()).map((c) => c.name)).toEqual([
+      "day",
+      "country",
+      "state",
+      "opens",
+    ]);
     expect(
-      db
-        .prepare("PRAGMA table_info(location_opens)")
-        .all()
-        .map((c) => c.name),
-    ).toEqual(["day", "country", "state", "opens"]);
-    expect(
-      db.prepare("SELECT opens FROM location_opens WHERE state='IL'").get()
+      (await db.sql("SELECT opens FROM location_opens WHERE state='IL'").get())
         .opens,
     ).toBe(9);
-    db.exec(
-      "INSERT INTO location_opens VALUES(unixepoch()/86400-30,'US','TX',999)",
-    );
+    await db
+      .sql("INSERT INTO location_opens VALUES(?,'US','TX',999)")
+      .run(Math.floor(Date.now() / 86400000) - 30);
   } finally {
-    db.close();
+    await db.close();
   }
   expect(await stats()).toEqual({
     total: 34,

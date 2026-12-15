@@ -160,9 +160,16 @@ export class Room {
     }
   };
   private deny(message: string) {
-    this.persist();
+    clearTimeout(this.timer);
+    this.model = this.acknowledged = undefined;
+    this.recovery = undefined;
     this.pending = [];
+    try {
+      sessionStorage.removeItem(this.key);
+    } catch {}
     this.notify({
+      ...empty,
+      role: undefined,
       denied: message,
       connected: false,
       project: undefined,

@@ -1,6 +1,7 @@
+import { temporaryDatabase } from "./test-db.mjs";
 import { chromium, expect } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
-import { storage } from "./store.mjs";
+import { sqlite } from "./sqlite.mjs";
 import { checkLocations, testGeoKey } from "./check-locations.mjs";
 import { checkAdmin } from "./check-admin.mjs";
 import { checkOAuth } from "./check-oauth.mjs";
@@ -35,6 +36,7 @@ const data = await mkdtemp(join(tmpdir(), "objectify-multiplayer-"));
 const port = String(22000 + Math.floor(Math.random() * 16000));
 const origin = "http://127.0.0.1:" + port;
 let server, browser;
+const drop = process.env.OBJECTIFY_TEST_SOCKET && (await temporaryDatabase());
 async function start(mock = false) {
   const options = mock
     ? ["--import", "./collaboration/mock-providers.mjs"]
@@ -150,20 +152,24 @@ const viewOnly = async () => {
     v.locator("textarea, input:not([type=search]), [contenteditable=true]"),
   ).toHaveCount(0);
 };
-function checkMemberUpgrade() {
+async function checkMemberUpgrade() {
   const file = join(data, "legacy.sqlite");
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE editors (project TEXT, email TEXT NOT NULL, joined INTEGER, PRIMARY KEY(project,email));
     CREATE INDEX byEmail ON editors(email);
     INSERT INTO editors VALUES('existing','joined@example.test',123),('existing','pending@example.test',NULL);`);
   db.close();
-  const migrated = storage(file);
+  const migrated = sqlite(file);
   try {
-    expect(migrated.member("existing", "joined@example.test")).toMatchObject({
+    expect(
+      await migrated.member("existing", "joined@example.test"),
+    ).toMatchObject({
       role: "editor",
       joined: 123,
     });
-    expect(migrated.member("existing", "pending@example.test")).toMatchObject({
+    expect(
+      await migrated.member("existing", "pending@example.test"),
+    ).toMatchObject({
       role: "editor",
       joined: null,
     });
@@ -173,7 +179,7 @@ function checkMemberUpgrade() {
   }
 }
 try {
-  checkMemberUpgrade();
+  await checkMemberUpgrade();
   await start();
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
@@ -670,5 +676,6 @@ try {
 } finally {
   await browser?.close();
   await stop();
+  if (drop) await drop();
   await rm(data, { recursive: true, force: true });
 }

@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import * as oidc from "openid-client";
 import { address, Suspended } from "./auth.mjs";
 import { Problem, requireThat } from "./store.mjs";
 
 // The client can select a provider but never supply its issuer or callbacks.
-export function oauth(origin, env = process.env) {
+export function oauth(origin, { sql }, env = process.env) {
   const clients = new Map();
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
     clients.set("google", {
@@ -23,7 +24,7 @@ export function oauth(origin, env = process.env) {
         : oidc.None(),
     });
 
-  const pending = new Map();
+  const digest = (token) => createHash("sha256").update(token).digest("hex");
   const secure = origin.startsWith("https:");
   const name = (secure ? "__Host-" : "") + "objectify_login";
   const lifetime = 600;
@@ -36,6 +37,24 @@ export function oauth(origin, env = process.env) {
     (secure ? "; Secure" : "");
   const callback = (provider) => origin + "/auth/" + provider + "/callback";
 
+  function discover(client) {
+    client.discovery ??= oidc
+      .discovery(
+        new URL(client.issuer),
+        client.id,
+        { id_token_signed_response_alg: "RS256" },
+        client.auth,
+        { execute: [oidc.enableNonRepudiationChecks], timeout: 8 },
+      )
+      .catch(() => {
+        delete client.discovery;
+        throw new Problem(
+          502,
+          "Can’t reach the sign-in provider. Try again or use email.",
+        );
+      });
+    return client.discovery;
+  }
   async function start({ provider, path, flow }, res) {
     const client = clients.get(provider);
     requireThat(
@@ -53,22 +72,7 @@ export function oauth(origin, env = process.env) {
       );
       requireThat(["share", "projects", "join"].includes(flow));
     }
-    client.discovery ??= oidc
-      .discovery(
-        new URL(client.issuer),
-        client.id,
-        { id_token_signed_response_alg: "RS256" },
-        client.auth,
-        { execute: [oidc.enableNonRepudiationChecks], timeout: 8 },
-      )
-      .catch(() => {
-        delete client.discovery;
-        throw new Problem(
-          502,
-          "Can’t reach the sign-in provider. Try again or use email.",
-        );
-      });
-    const config = await client.discovery;
+    const config = await discover(client);
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const verifier = oidc.randomPKCECodeVerifier();
@@ -82,16 +86,18 @@ export function oauth(origin, env = process.env) {
       code_challenge_method: "S256",
     });
     const binding = oidc.randomState();
-    for (const [key, item] of pending)
-      if (item.expires <= Date.now()) pending.delete(key);
-    pending.set(binding, {
-      expires: Date.now() + lifetime * 1000,
-      state,
-      nonce,
-      verifier,
-      provider,
-      destination: path + "?auth=" + flow,
-    });
+    await sql("DELETE FROM oauth_pending WHERE expires<=?").run(Date.now());
+    await sql("INSERT INTO oauth_pending VALUES(?,?,?)").run(
+      digest(binding),
+      JSON.stringify({
+        state,
+        nonce,
+        verifier,
+        provider,
+        destination: path + "?auth=" + flow,
+      }),
+      Date.now() + lifetime * 1000,
+    );
     res.setHeader("Set-Cookie", cookie(binding));
     return { url: url.href };
   }
@@ -101,22 +107,31 @@ export function oauth(origin, env = process.env) {
       ?.split(/; */)
       .find((value) => value.startsWith(name + "="))
       ?.slice(name.length + 1);
-    const item = pending.get(binding);
+    const hash = binding && digest(binding);
+    const row =
+      hash &&
+      (await sql(
+        "SELECT payload FROM oauth_pending WHERE hash=? AND expires>?",
+      ).get(hash, Date.now()));
+    const item = row && JSON.parse(row.payload);
     const url = new URL(req.url, origin);
     if (
       !item ||
-      item.expires <= Date.now() ||
+      !clients.has(item.provider) ||
       url.origin + url.pathname !== callback(item.provider) ||
       url.searchParams.get("state") !== item.state
     )
       return "/?auth=projects&error=login";
-    pending.delete(binding);
+    const { changes } = await sql(
+      "DELETE FROM oauth_pending WHERE hash=? AND expires>?",
+    ).run(hash, Date.now());
+    if (!changes) return "/?auth=projects&error=login";
     res.appendHeader("Set-Cookie", cookie(""));
     const { provider, state, nonce, verifier, destination } = item;
     const client = clients.get(provider);
     try {
       const tokens = await oidc.authorizationCodeGrant(
-        await client.discovery,
+        await discover(client),
         url,
         {
           expectedState: state,
@@ -142,7 +157,7 @@ export function oauth(origin, env = process.env) {
         !(typeof claims.hd === "string" && claims.hd.trim())
       )
         return destination + "&error=email";
-      signIn({
+      await signIn({
         email,
         identity: {
           issuer: client.issuer,

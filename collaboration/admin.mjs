@@ -14,23 +14,24 @@ export function administration(
   locations,
 ) {
   const { sql } = store;
-  const purge = () => {
-    sql("DELETE FROM local_counts WHERE updated<=?").run(Date.now() - month);
-    locations.purge();
+  const purge = async () => {
+    await sql("DELETE FROM local_counts WHERE updated<=?").run(
+      Date.now() - month,
+    );
+    await locations.purge();
   };
-  purge();
-  setInterval(purge, 3600000).unref();
 
   // Deduplicate by an opt-in browser token, independent of accounts and models.
-  function report(email, { token, bucket }) {
-    account.limit("counts:" + email, 60);
+  async function report(email, { token, bucket }) {
+    await account.limit("counts:" + email, 60);
     requireThat(typeof token === "string" && /^[a-f0-9]{64}$/.test(token));
+    await purge();
     const hash = createHash("sha256").update(token).digest("hex");
     if (bucket === null) {
-      sql("DELETE FROM local_counts WHERE hash=?").run(hash);
+      await sql("DELETE FROM local_counts WHERE hash=?").run(hash);
     } else {
       requireThat(Number.isInteger(bucket) && countRanges[bucket]);
-      sql(`INSERT INTO local_counts VALUES(?,?,?)
+      await sql(`INSERT INTO local_counts VALUES(?,?,?)
         ON CONFLICT(hash) DO UPDATE SET bucket=excluded.bucket, updated=excluded.updated`).run(
         hash,
         bucket,
@@ -39,11 +40,11 @@ export function administration(
     }
     return {};
   }
-  function estimate() {
+  async function estimate() {
     let browsers = 0,
       min = 0,
       max = 0;
-    for (const { bucket, n } of sql(
+    for (const { bucket, n } of await sql(
       "SELECT bucket, count(*) AS n FROM local_counts WHERE updated>? GROUP BY bucket",
     ).all(Date.now() - month)) {
       const [low, high] = countRanges[bucket];
@@ -53,31 +54,41 @@ export function administration(
     }
     return { browsers, min, max };
   }
-  function overview() {
+  async function overview() {
+    await purge();
     let connections = 0;
     for (const client of sockets.clients)
       if (client.readyState === client.OPEN) connections++;
     return {
-      users: sql("SELECT count(*) AS n FROM accounts").get().n,
-      signedIn: sql(
-        "SELECT count(DISTINCT email) AS n FROM sessions WHERE expires>?",
-      ).get(Date.now()).n,
-      shared: sql("SELECT count(*) AS n FROM projects").get().n,
-      connections,
-      bytes:
-        sql("PRAGMA page_count").get().page_count *
-        sql("PRAGMA page_size").get().page_size,
-      local: estimate(),
-      locations: locations.summary(),
-      events: sql(
+      users: (await sql("SELECT count(*) AS n FROM accounts").get()).n,
+      signedIn: (
+        await sql(
+          "SELECT count(DISTINCT email) AS n FROM sessions WHERE expires>?",
+        ).get(Date.now())
+      ).n,
+      shared: (await sql("SELECT count(*) AS n FROM projects").get()).n,
+      connections: store.listen
+        ? (
+            await sql(`SELECT count(*) AS n FROM presence l JOIN sessions s ON l.session=s.hash JOIN projects p ON p.id=l.project
+      WHERE l.expires>? AND s.expires>? AND (s.email=p.owner OR EXISTS
+      (SELECT 1 FROM members m WHERE m.project=p.id AND m.email=s.email))`).get(
+              Date.now(),
+              Date.now(),
+            )
+          ).n
+        : connections,
+      bytes: await store.bytes(),
+      local: await estimate(),
+      locations: await locations.summary(),
+      events: await sql(
         "SELECT id, at, actor, action, target FROM admin_events ORDER BY id DESC LIMIT 20",
       ).all(),
     };
   }
-  function users(admin) {
+  async function users(admin) {
     return {
       users:
-        sql(`SELECT a.email, a.email=? AS admin, (a.betaAt IS NOT NULL OR a.email=?) AS beta,
+        await sql(`SELECT a.email, a.email=? AS admin, (a.betaAt IS NOT NULL OR a.email=?) AS beta,
       s.suspendedAt,
       (SELECT count(*) FROM sessions WHERE email=a.email AND expires>?) AS sessions,
       (SELECT count(*) FROM projects WHERE owner=a.email) AS owned
@@ -88,7 +99,7 @@ export function administration(
         ),
     };
   }
-  function manage(route, email, body) {
+  async function manage(route, email, body) {
     access.requireAdmin(email);
     if (route === "admin/overview") return overview();
     if (route === "admin/users") return users(email);
@@ -103,29 +114,38 @@ export function administration(
       403,
       "You can’t change your own administrator account.",
     );
-    store.write(() => {
-      const user = sql("SELECT betaAt FROM accounts WHERE email=?").get(target);
+    await store.write(async () => {
+      const user = await sql("SELECT betaAt FROM accounts WHERE email=?").get(
+        target,
+      );
       requireThat(user, 404, "Account not found.");
       requireThat(
-        store.suspended(target) === (action === "restore"),
+        (await store.suspended(target)) === (action === "restore"),
         409,
         "This account changed. Refresh the list.",
       );
       if (action === "grant") {
         requireThat(!user.betaAt, 409, "This account already has beta access.");
-        sql("UPDATE accounts SET betaAt=? WHERE email=?").run(
+        await sql("UPDATE accounts SET betaAt=? WHERE email=?").run(
           Date.now(),
           target,
         );
       }
       if (action === "restore")
-        sql("DELETE FROM suspensions WHERE email=?").run(target);
+        await sql("DELETE FROM suspensions WHERE email=?").run(target);
       if (action === "suspend")
-        sql("INSERT INTO suspensions VALUES(?,?)").run(target, Date.now());
+        await sql("INSERT INTO suspensions VALUES(?,?)").run(
+          target,
+          Date.now(),
+        );
       if (action === "suspend" || action === "signout")
-        sql("DELETE FROM sessions WHERE email=?").run(target);
-      store.record(email, action, target);
-    });
+        await sql("DELETE FROM sessions WHERE email=?").run(target);
+      await store.record(email, action, target);
+      if (action === "suspend" || action === "signout") {
+        await sql("DELETE FROM challenges WHERE email=?").run(target);
+        await store.signal?.("sessions");
+      }
+    }, "account:" + target);
     if (action === "suspend" || action === "signout")
       disconnect(
         (ws) => ws.email === target,

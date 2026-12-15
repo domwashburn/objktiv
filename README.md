@@ -29,7 +29,7 @@ The default local test administrator is `owner@example.test`. For SMTP, set `OBJ
 
 Open [Admin](http://127.0.0.1:5273/admin) and sign in as `owner@example.test` using the [local test inbox](http://127.0.0.1:5273/local-inbox). You can also choose **Admin** in Projects while signed in with the configured administrator address. The server checks this address on every administrative request.
 
-- **Overview** shows verified accounts, accounts with unexpired sessions, open shared model connections, shared models, the local model estimate, app opens by location, SQLite database size and recent access and beta code changes. Refresh to get current numbers. The database size includes allocated pages for data and indexes and excludes the write-ahead log.
+- **Overview** shows verified accounts, accounts with unexpired sessions, open shared model connections, shared models, the local model estimate, app opens by location, database size and recent access and beta code changes. Refresh to get current numbers. The database size includes allocated pages for data and indexes and excludes the write-ahead log.
 - **Users** lets you search by email, grant beta access, revoke all sessions, suspend an account or restore it. Revocation disconnects live tabs and allows a fresh sign-in. Suspension also blocks new sign-ins until restored. The person's ownership and model permissions stay intact. Administrators cannot change their own account here.
 - **Invitations** lists unused beta codes and their expiry dates. Revoke unused codes here and see who redeemed a code. The full code appears only when generated. Earlier builds deleted redeemed and revoked codes, so their history cannot be recovered. Model owners still manage viewer and editor invitations inside each model.
 
@@ -43,7 +43,9 @@ The overview adds the latest ranges from reporting browsers over 30 days and sho
 
 This feature is off by default. Once enabled, signed-in and signed-out browsers make a separate same-origin request with an empty JSON object and no credentials or project path. The admin page, OAuth returns and offline launches skip it. The app honors Global Privacy Control and Do Not Track. It never asks for device location. Only the UTC day, country code, U.S. state code and counter go in the analytics table. There is no link to an account, browser key, IP, model or exact access time. This is independent of the opt-in local model count.
 
-To enable it on a hosted multiplayer server, set `OBJECTIFY_GEO_KEY` to a random secret shared only with the reverse proxy. On `POST /api/open`, have the proxy **replace** these headers using its own trusted data, stripping any values supplied by clients. Keep the secret out of client builds, responses and access logs. Disable request logging on this path if you want to avoid a separate record of visits at the proxy.
+On Vercel, set `OBJECTIFY_LOCATION_STATS=1` in the preview environment and rebuild. Only the platform’s country and region headers are used there.
+
+For a self-hosted Node server, set `OBJECTIFY_GEO_KEY` to a random secret shared only with the reverse proxy. On `POST /api/open`, have the proxy **replace** these headers using its own trusted data, stripping any values supplied by clients. Keep the secret out of client builds, responses and access logs. Disable request logging on this path if you want to avoid a separate record of visits at the proxy.
 
 | Header | Value supplied by the proxy |
 | --- | --- |
@@ -79,11 +81,30 @@ The [Google sign-in asset](https://developers.google.com/identity/branding-guide
 
 ### Running the collaboration service
 
-The server uses SQLite in `.objectify-live/` with a write-ahead log. The database stores shared projects, changes, versions, membership and hashed sessions. Set `OBJECTIFY_DATA` to use another persistent directory and `PORT` to change the listening port. Run a single instance for each database. A room lives in memory while people are connected. WebSockets carry field changes addressed by record ID, batched at 55 ms with one outstanding write per tab. The service journals changes before broadcasting them and periodically compacts the journal. Each model is limited to 16 MiB.
+The local server uses SQLite in `.objectify-live/` with a write-ahead log. The database stores shared projects, changes, versions, membership and hashed sessions. Set `OBJECTIFY_DATA` to use another persistent directory and `PORT` to change the listening port. Run a single instance for each database. A room lives in memory while people are connected. WebSockets carry field changes addressed by record ID, batched at 55 ms with one outstanding write per tab. The service journals changes before broadcasting them and periodically compacts the journal. Each model is limited to 16 MiB.
 
-For a remote pilot, put this Node service behind HTTPS with WebSocket upgrades, preserve the original Host header and set `OBJECTIFY_ORIGIN` to the exact HTTPS origin without a trailing slash. Configure `SMTP_URL`, `MAIL_FROM` and `OBJECTIFY_BETA_ADMIN` on the server. Disable query string logging for OAuth callback paths. Public mode refuses to start without mail configuration and disables the test inbox. Use a separate data directory for real email identities. Configure database backups and test mail delivery before inviting coworkers. The static here.now build does not run this service.
+For a self-hosted deployment, put this Node service behind HTTPS with WebSocket upgrades, preserve the original Host header and set `OBJECTIFY_ORIGIN` to the exact HTTPS origin without a trailing slash. Configure `SMTP_URL`, `MAIL_FROM` and `OBJECTIFY_BETA_ADMIN` on the server. Disable query string logging for OAuth callback paths. Public mode refuses to start without mail configuration and disables the test inbox. Use a separate data directory for real email identities. Configure database backups and test mail delivery before inviting coworkers. The static here.now build does not run this service.
 
 Run `npm run test:multiplayer` for isolated browser tests with temporary SQLite data, local mail and simulated OAuth providers that issue signed test tokens. Live provider verification requires registered clients. The test uses the same `CHROMIUM_PATH` option as the editor checks.
+
+### Protected Vercel preview
+
+Keep the [beta project](https://vercel.com/dw-design/objectify-beta) separate from the public editor. Use **Preview** scope for every setting below. Leave Vercel Authentication on. During the pilot, testers need both Vercel access and a project invitation. Never copy the local test database or inbox to the cloud.
+
+1. Create an isolated Neon Postgres database near the Vercel function region. Apply [postgres.sql](collaboration/postgres.sql) as the owner. Create a dedicated login named `objectify_runtime` without ownership or elevated role memberships. Generate its password privately and apply [grants.sql](collaboration/grants.sql) as the owner. Keep the database owner credentials outside the app.
+2. Put the runtime login’s pooled URL in `DATABASE_URL` and its direct URL in `DATABASE_URL_UNPOOLED` in [Vercel settings](https://vercel.com/dw-design/objectify-beta/settings/environment-variables). Both must point at the same Neon branch and database. Verify the credentials and branch after connecting any Marketplace integration. Never use a `VITE_` prefix for secrets.
+3. Set `SMTP_URL`, `MAIL_FROM` and `OBJECTIFY_BETA_ADMIN`. Use an authorized sender and TLS mail delivery. Set `OBJECTIFY_ORIGIN` to one exact HTTPS origin without a trailing slash if using a stable preview URL. Otherwise use the unique deployment URL that Vercel supplies in `VERCEL_URL`. Add OAuth credentials only for registered callback URLs.
+4. Redeploy as a preview. Verify anonymous access redirects to Vercel sign-in. Test real delivery and session expiry with test accounts, then invite a viewer, change their role and revoke access from another browser. Check backup recovery before relying on shared data. Do not change the public DNS for this pilot.
+
+[WebSockets on Vercel](https://vercel.com/docs/functions/websockets) carry edits to a Node server. The server commits each accepted revision in Postgres. A direct connection listens for [Postgres notifications](https://www.postgresql.org/docs/current/sql-notify.html) while tabs are connected. Notifications contain a worker identifier and a model ID or refresh signal. Each server checks the live session and membership before sending data. A dropped connection reconnects through a fresh permission check. The hosted limit is 4 MiB for a shared model and the initial upload including its JSON envelope. The local service retains its 16 MiB limit.
+
+The API returns 503 if its required settings are missing. The test inbox and SQLite server are excluded from the deployment. Private browser projects remain usable. The offline cache only holds the editor shell. Access revocation cannot recall content already seen or saved by a collaborator.
+
+### Security checks
+
+- Run `npm run test:multiplayer` to build, check the upload boundaries and exercise access controls with disposable users. After a build, `npm run test:security` runs the focused checks alone.
+- For the same tests against Postgres, set `OBJECTIFY_TEST_SOCKET` to a private local Unix socket directory and set `PGUSER` and `PGPORT` for a disposable test cluster. The test administrator needs permission to create a database and a role. The runner creates randomly named test resources, runs two workers under restricted grants and removes its own resources on exit. It does not use hosted credentials.
+- Builds reject links, unexpected public files, source maps and secret files. Deploy only the intended build. Crawler requests or a single-page app returning its index page do not establish that a file was exposed. Verify the active release manifest and response content before drawing conclusions. If a secret is ever published, revoke it at the provider, rotate it, and replace affected builds.
 
 ## Production address
 
