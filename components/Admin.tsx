@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Database,
+  Globe,
   LayoutGrid,
   Mail,
   Monitor,
@@ -179,6 +180,13 @@ type Event = {
   action: keyof typeof verbs;
   target: string;
 };
+type LocationRow = { name: string; opens: number };
+type Locations = {
+  total: number;
+  minimum: number;
+  countries: LocationRow[];
+  states: LocationRow[];
+};
 type Summary = {
   users: number;
   signedIn: number;
@@ -186,6 +194,7 @@ type Summary = {
   shared: number;
   bytes: number;
   local: { browsers: number; min: number; max: number | null };
+  locations: Locations | null;
   events: Event[];
 };
 
@@ -198,6 +207,72 @@ function size(bytes: number) {
   if (bytes < 1048576) return Math.ceil(bytes / 1024) + " KB";
   return (bytes / 1048576).toFixed(1) + " MB";
 }
+function LocationList({ title, rows }: { title: string; rows: LocationRow[] }) {
+  const total = rows.reduce((sum, row) => sum + row.opens, 0);
+  return (
+    <section className={s.places} aria-label={title}>
+      <h3>
+        {title}
+        <small>
+          {total.toLocaleString()} {total === 1 ? "open" : "opens"}
+        </small>
+      </h3>
+      <ul>
+        {rows.map(({ name, opens }) => (
+          <li key={name}>
+            <span>{name}</span>
+            <span className={s.track} aria-hidden="true">
+              <span style={{ width: (100 * opens) / total + "%" }} />
+            </span>
+            <strong>{opens.toLocaleString()}</strong>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function LocationStats({ data }: { data: Locations | null }) {
+  return (
+    <>
+      <div className={s.heading}>
+        <h2>App opens by location</h2>
+        <small>Last 30 days</small>
+      </div>
+      <div className={s.panel}>
+        {data?.total ? (
+          <>
+            <div className={s.locations}>
+              <LocationList title="Countries" rows={data.countries} />
+              {data.states.length > 0 && (
+                <LocationList title="U.S. states" rows={data.states} />
+              )}
+            </div>
+            <small className={s.hint}>
+              Estimated from network location. Reloads count as opens. Places
+              with fewer than {data.minimum} opens are grouped.
+            </small>
+          </>
+        ) : (
+          <div className={s.placeholder}>
+            <Globe />
+            <span>
+              {data
+                ? "No online app opens reported yet."
+                : "Location reporting is off."}
+              <small>
+                {data
+                  ? "Country and U.S. state totals will appear as people open the app."
+                  : "A trusted proxy can supply country and U.S. state codes when the app is hosted."}
+              </small>
+            </span>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function Overview({ email }: { email: string }) {
   const { data, status, refresh } = usePanel<Summary>(email, "admin/overview");
   const n = data?.local.browsers;
@@ -246,6 +321,7 @@ function Overview({ email }: { email: string }) {
       )}
       {data && (
         <>
+          <LocationStats data={data.locations} />
           <div className={s.heading}>
             <h2>Recent activity</h2>
           </div>

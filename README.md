@@ -29,13 +29,29 @@ The default local test administrator is `owner@example.test`. For SMTP, set `OBJ
 
 Open [Admin](http://127.0.0.1:5273/admin) and sign in as `owner@example.test` using the [local test inbox](http://127.0.0.1:5273/local-inbox). You can also choose **Admin** in Projects while signed in with the configured administrator address. The server checks this address on every administrative request.
 
-- **Overview** shows verified accounts, accounts with unexpired sessions, open shared model connections, shared models, the local model estimate, SQLite database size and recent access and beta code changes. Refresh to get current numbers. The database size includes allocated pages for data and indexes and excludes the write-ahead log.
+- **Overview** shows verified accounts, accounts with unexpired sessions, open shared model connections, shared models, the local model estimate, app opens by location, SQLite database size and recent access and beta code changes. Refresh to get current numbers. The database size includes allocated pages for data and indexes and excludes the write-ahead log.
 - **Users** lets you search by email, grant beta access, revoke all sessions, suspend an account or restore it. Revocation disconnects live tabs and allows a fresh sign-in. Suspension also blocks new sign-ins until restored. The person's ownership and model permissions stay intact. Administrators cannot change their own account here.
 - **Invitations** lists unused beta codes and their expiry dates. Revoke unused codes here and see who redeemed a code. The full code appears only when generated. Earlier builds deleted redeemed and revoked codes, so their history cannot be recovered. Model owners still manage viewer and editor invitations inside each model.
 
 **Local model estimate.** Reporting starts off. In **Projects**, select your email and enable **Share an approximate local model count**. The setting applies to this browser profile across sign-ins. When a signed-in user opens or refreshes Projects, the browser can report the size range of its private library (0, 1–3, 4–9, 10–24, 25–49 or 50+). This excludes shared entries and versions. The request carries a random browser key and a range index. No private project IDs, names or contents are sent. The server verifies the session, stores a hash of the key with the range and update time, and keeps no account link in the count table.
 
-The overview adds the latest ranges from reporting browsers over 30 days and shows the number of contributors. A dash means there are no reports. A zero means reporting browsers had no private models. Separate profiles count independently, even if they contain copies of the same model. Turning reporting off removes the report when connected. If storage is cleared or removal cannot reach the server, the previous report ages out. Signed-out use and the standalone private build never submit counts.
+The overview adds the latest ranges from reporting browsers over 30 days and shows the number of contributors. A dash means there are no reports. A zero means reporting browsers had no private models. Separate profiles count independently, even if they contain copies of the same model. Turning reporting off removes the report when connected. If storage is cleared or removal cannot reach the server, the previous report ages out. Signed-out use and the standalone private build never submit local model counts.
+
+### App opens by location
+
+**Admin → Overview** shows country totals and a U.S. state breakdown for today and the preceding 29 UTC days. The unit is an online app load. A reload adds another open, switching views adds none, and the same person can contribute many opens. The network location can reflect a VPN or corporate gateway. A country or state needs five opens before its name is shown. The remaining opens, including unavailable locations, appear under **Other or unknown**. The state breakdown appears once the U.S. reaches five opens.
+
+This feature is off by default. Once enabled, signed-in and signed-out browsers make a separate same-origin request with an empty JSON object and no credentials or project path. The admin page, OAuth returns and offline launches skip it. The app honors Global Privacy Control and Do Not Track. It never asks for device location. Only the UTC day, country code, U.S. state code and counter go in the analytics table. There is no link to an account, browser key, IP, model or exact access time. This is independent of the opt-in local model count.
+
+To enable it on a hosted multiplayer server, set `OBJECTIFY_GEO_KEY` to a random secret shared only with the reverse proxy. On `POST /api/open`, have the proxy **replace** these headers using its own trusted data, stripping any values supplied by clients. Keep the secret out of client builds, responses and access logs. Disable request logging on this path if you want to avoid a separate record of visits at the proxy.
+
+| Header | Value supplied by the proxy |
+| --- | --- |
+| `X-Objectify-Geo-Key` | Same secret as `OBJECTIFY_GEO_KEY` |
+| `X-Objectify-Country` | Two-letter country code, such as `US` or `CA` |
+| `X-Objectify-Region` | Optional two-letter U.S. state code or `DC` |
+
+For example, a trusted Cloudflare deployment can map [Cloudflare’s location headers](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-visitor-location-headers) `CF-IPCountry` and `CF-Region-Code` to those two codes. Only use headers from a verified upstream. Objectify does no external IP lookup. Restart the service after changing the key. The private static build has no reporting code. Run `npm run test:multiplayer` to check the breakdown with simulated traffic locally.
 
 ### Optional Google and ChatGPT sign-in
 

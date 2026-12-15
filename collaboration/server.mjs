@@ -1,6 +1,12 @@
 import { inbox } from "./inbox.mjs";
 import { createServer } from "node:http";
-import { createReadStream, mkdirSync, readdirSync, statSync } from "node:fs";
+import {
+  createReadStream,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve, extname } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
@@ -9,6 +15,7 @@ import { storage, requireThat, Problem, checked, maxBytes } from "./store.mjs";
 import { auth, address } from "./auth.mjs";
 import { beta } from "./beta.mjs";
 import { administration } from "./admin.mjs";
+import { geography } from "./geography.mjs";
 import { oauth } from "./oauth.mjs";
 
 const port = Number(process.env.PORT || 5273);
@@ -45,6 +52,28 @@ const types = {
 };
 const store = storage(resolve(directory, "collaboration.sqlite"));
 const { sql } = store;
+const locations = geography(store, process.env.OBJECTIFY_GEO_KEY);
+// Give the installed shell a separate cache version when reporting is enabled.
+// The browser only needs the switch. The proxy key stays on the server.
+const overrides = new Map();
+if (locations.enabled) {
+  const asset = (name) => readFileSync(resolve(root, name), "utf8");
+  overrides.set(
+    "/index.html",
+    Buffer.from(
+      asset("index.html").replace("<html ", "<html data-location-stats "),
+    ),
+  );
+  overrides.set(
+    "/sw.js",
+    Buffer.from(
+      asset("sw.js").replace(
+        'const VERSION = "',
+        'const VERSION = "locations-',
+      ),
+    ),
+  );
+}
 const { SMTP_URL, MAIL_FROM } = process.env;
 if (SMTP_URL && !MAIL_FROM) throw Error("Set MAIL_FROM for SMTP delivery.");
 const smtp = SMTP_URL
@@ -376,6 +405,14 @@ async function handle(req, res) {
       body = JSON.parse(Buffer.concat(chunks));
     } catch {}
     requireThat(body && typeof body === "object" && !Array.isArray(body));
+    if (path === "/api/open") {
+      requireThat(Object.keys(body).length === 0);
+      // Handle this before account lookup so it never sees a session identity.
+      locations.record(req.headers);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     const result = await route(path.slice(5), body, req, res);
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(result));
@@ -395,7 +432,8 @@ async function handle(req, res) {
     "Content-Type",
     types[extname(file)] ?? "application/octet-stream",
   );
-  res.setHeader("Content-Length", statSync(full).size);
+  const override = overrides.get(file);
+  res.setHeader("Content-Length", override?.length ?? statSync(full).size);
   res.setHeader(
     "Cache-Control",
     file.startsWith("/assets/")
@@ -403,6 +441,7 @@ async function handle(req, res) {
       : "no-cache",
   );
   if (req.method === "HEAD") res.end();
+  else if (override) res.end(override);
   else
     createReadStream(full)
       .on("error", () => res.destroy())
@@ -429,7 +468,14 @@ const sockets = new WebSocketServer({
   maxPayload: maxBytes * 2 + 8192,
   perMessageDeflate: false,
 });
-const admin = administration(store, account, access, sockets, disconnect);
+const admin = administration(
+  store,
+  account,
+  access,
+  sockets,
+  disconnect,
+  locations,
+);
 server.on("upgrade", (req, socket, head) => {
   socket.on("error", () => socket.destroy());
   try {

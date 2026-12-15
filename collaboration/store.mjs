@@ -74,6 +74,10 @@ export function storage(filename) {
       hash TEXT PRIMARY KEY, bucket INTEGER NOT NULL, updated INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS countExpiry ON local_counts(updated);
+    CREATE TABLE IF NOT EXISTS location_opens (
+      day INTEGER NOT NULL, country TEXT NOT NULL, state TEXT NOT NULL,
+      opens INTEGER NOT NULL, PRIMARY KEY(day,country,state)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS identities (
       issuer TEXT NOT NULL, client TEXT NOT NULL, subject TEXT NOT NULL,
       email TEXT NOT NULL REFERENCES accounts(email),

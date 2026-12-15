@@ -17,6 +17,15 @@ expect(
     ),
   ),
 ).toEqual([]);
+for (const file of files) {
+  if (file.endsWith(".js") || file === "/index.html") {
+    const contents = await readFile("dist" + file, "utf8");
+    expect(
+      contents.includes("/api/open") ||
+        contents.includes("data-location-stats"),
+    ).toBe(false);
+  }
+}
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",

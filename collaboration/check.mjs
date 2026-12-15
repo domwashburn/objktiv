@@ -1,6 +1,7 @@
 import { chromium, expect } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { storage } from "./store.mjs";
+import { checkLocations, testGeoKey } from "./check-locations.mjs";
 import { checkAdmin } from "./check-admin.mjs";
 import { checkOAuth } from "./check-oauth.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -45,6 +46,7 @@ async function start(mock = false) {
       OBJECTIFY_DATA: data,
       OBJECTIFY_ORIGIN: "",
       OBJECTIFY_BETA_ADMIN: owner,
+      OBJECTIFY_GEO_KEY: mock ? testGeoKey : "",
       GOOGLE_CLIENT_ID: mock ? "google-test" : "",
       GOOGLE_CLIENT_SECRET: mock ? "google-secret" : "",
       OPENAI_CLIENT_ID: mock ? "chatgpt-test" : "",
@@ -378,6 +380,11 @@ try {
   const admin = await popup;
   admin.setDefaultTimeout(7500);
   await admin.getByText("Live connections").waitFor();
+  await expect(admin.getByText("Location reporting is off.")).toBeVisible();
+  await expect(a.locator("html")).not.toHaveAttribute(
+    "data-location-stats",
+    "",
+  );
   await click(admin, "Invitations");
   await click(admin, "Generate invite code");
   const codeInput = admin.getByLabel("New beta invite code");
@@ -614,6 +621,14 @@ try {
   expect(await post(a, "access", { id })).toBe(403);
   await a.reload();
   await expect(a.getByRole("alert")).toContainText("invited");
+  await checkLocations({
+    admin: a,
+    page,
+    origin,
+    id,
+    shot,
+    database: join(data, "collaboration.sqlite"),
+  });
   await checkAdmin({
     a,
     b,

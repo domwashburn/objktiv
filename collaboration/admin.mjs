@@ -5,10 +5,19 @@ import { countRanges } from "./countRanges.ts";
 
 const month = 30 * 86400000;
 
-export function administration(store, account, access, sockets, disconnect) {
+export function administration(
+  store,
+  account,
+  access,
+  sockets,
+  disconnect,
+  locations,
+) {
   const { sql } = store;
-  const purge = () =>
+  const purge = () => {
     sql("DELETE FROM local_counts WHERE updated<=?").run(Date.now() - month);
+    locations.purge();
+  };
   purge();
   setInterval(purge, 3600000).unref();
 
@@ -59,6 +68,7 @@ export function administration(store, account, access, sockets, disconnect) {
         sql("PRAGMA page_count").get().page_count *
         sql("PRAGMA page_size").get().page_size,
       local: estimate(),
+      locations: locations.summary(),
       events: sql(
         "SELECT id, at, actor, action, target FROM admin_events ORDER BY id DESC LIMIT 20",
       ).all(),

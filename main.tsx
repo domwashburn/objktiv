@@ -1105,6 +1105,29 @@ function openPrivate(project?: EditorProject) {
       );
   } else location.assign("/");
 }
+// One anonymous open per online app load, including a cached PWA launch.
+// Keep it outside React so route changes and remounts never inflate the count.
+if (
+  multiplayer &&
+  !Admin &&
+  !loginFlow() &&
+  document.documentElement.hasAttribute("data-location-stats") &&
+  navigator.onLine &&
+  navigator.doNotTrack !== "1" &&
+  !(navigator as Navigator & { globalPrivacyControl?: boolean })
+    .globalPrivacyControl
+) {
+  void fetch("/api/open", {
+    method: "POST",
+    mode: "same-origin",
+    credentials: "omit",
+    referrerPolicy: "origin",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  }).catch(() => {});
+}
+
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter basename={routeId ? "/p/" + routeId : "/"}>
     {Admin ? (
