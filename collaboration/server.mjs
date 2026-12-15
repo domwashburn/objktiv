@@ -7,6 +7,8 @@ import { WebSocketServer, WebSocket } from "ws";
 import { applyChanges, ConcurrentEdit } from "../changes.ts";
 import { storage, requireThat, Problem, checked, maxBytes } from "./store.mjs";
 import { auth, address } from "./auth.mjs";
+import { beta } from "./beta.mjs";
+import { oauth } from "./oauth.mjs";
 
 const port = Number(process.env.PORT || 5273);
 const publicOrigin = process.env.OBJECTIFY_ORIGIN;
@@ -48,6 +50,19 @@ const smtp = SMTP_URL
   ? (await import("nodemailer")).default.createTransport(SMTP_URL)
   : null;
 const account = auth(store, origin, smtp);
+const access = beta(store, account, process.env.OBJECTIFY_BETA_ADMIN);
+const login = oauth(origin);
+const session = (email) => ({
+  email,
+  local: account.local,
+  providers: login.providers,
+  ...access.flags(email),
+});
+function signIn(user, hash, res) {
+  account.signIn(user, hash, res);
+  if (hash) disconnect((ws) => ws.hash === hash, "Session changed");
+  return session(user.email);
+}
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const endpoint = (req) => new URL(req.url, origin).pathname;
 const validHost = (req) =>
@@ -96,17 +111,15 @@ function requireRevision(body, doc) {
 }
 async function route(action, body, req, res) {
   const { email, hash } = account.identify(req);
-  if (action === "session") return { email, local: account.local };
+  if (action === "session") return session(email);
+  if (action === "oauth/start") {
+    account.limit("oauth:" + req.socket.remoteAddress, 100);
+    return login.start(body, res);
+  }
   if (action === "code")
     return account.request(address(body.email), req.socket.remoteAddress);
-  if (action === "verify") {
-    const result = account.verify(body, res);
-    if (hash) {
-      sql("DELETE FROM sessions WHERE hash=?").run(hash);
-      disconnect((ws) => ws.hash === hash, "Session changed");
-    }
-    return result;
-  }
+  if (action === "verify")
+    return signIn({ email: account.verify(body) }, hash, res);
   if (action === "logout") {
     account.signOut(hash, res);
     disconnect((ws) => ws.hash === hash, "Signed out");
@@ -117,6 +130,8 @@ async function route(action, body, req, res) {
     401,
     "Sign in to continue.",
   );
+  if (action.startsWith("beta/"))
+    return access.manage(action, email, body, req.socket.remoteAddress);
   if (action === "library")
     return {
       items:
@@ -129,6 +144,7 @@ async function route(action, body, req, res) {
   const { id } = body;
   requireThat(typeof id === "string" && uuid.test(id));
   if (action === "create") {
+    access.requireCreator(email);
     const creation = createHash("sha256")
       .update(JSON.stringify(body.model ?? {}))
       .digest("hex");
@@ -145,6 +161,7 @@ async function route(action, body, req, res) {
   const project = store.access(id, email, ownerOnly);
   if (action === "access") return { email, owner: project.owner };
   if (action === "invite") {
+    access.requireCreator(email);
     const to = address(body.email);
     requireThat(to !== email, 400, "You already own this project.");
     account.limit("invite:" + email, 50);
@@ -178,7 +195,18 @@ async function route(action, body, req, res) {
     return {};
   }
   if (action === "transfer") {
-    store.transfer(id, address(body.email));
+    const to = address(body.email);
+    requireThat(
+      store.editor(id, to)?.joined,
+      400,
+      "The new owner must join first.",
+    );
+    requireThat(
+      access.canOwn(to),
+      403,
+      "This editor needs beta access to own a shared model. They can enter a code in Projects.",
+    );
+    store.transfer(id, to);
     present(id);
     return {};
   }
@@ -245,6 +273,18 @@ async function handle(req, res) {
   res.setHeader("Cache-Control", "no-store");
   requireThat(validHost(req), 403);
   const path = endpoint(req);
+  if (
+    req.method === "GET" &&
+    /^\/auth\/(google|chatgpt)\/callback$/.test(path)
+  ) {
+    const { hash } = account.identify(req);
+    const destination = await login.finish(req, res, (user) =>
+      signIn(user, hash, res),
+    );
+    res.writeHead(303, { Location: destination });
+    res.end();
+    return;
+  }
   if (path === "/local-inbox" && account.local && req.method === "GET") {
     // Only this loopback test server has an inbox. No secrets in app JSON,
     // links, logs or permanent storage. Never return mail to other origins.

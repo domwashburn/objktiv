@@ -6,7 +6,6 @@ import {
   Copy,
   KeyRound,
   LockKeyhole,
-  Mail,
   RefreshCw,
   WifiOff,
 } from "lucide-react";
@@ -19,211 +18,56 @@ import s from "./Sharing.module.scss";
 import { Room } from "../room";
 import { Avatar } from "./ShareButton";
 import ui from "./ui.module.scss";
+import { useAccount, Inbox, Redeem, useTask } from "./Account";
 
-function useTask() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Something went wrong. Try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, run, error: error ? <p role="alert">{error}</p> : null };
-}
-function Inbox() {
-  return (
-    <a className={s.inbox} href="/local-inbox" target="_blank" rel="noreferrer">
-      <Mail />
-      Open local test inbox
-    </a>
-  );
-}
-function Verify({
-  local,
-  done,
-}: {
-  local: boolean;
-  done: (email: string) => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [challenge, setChallenge] = useState("");
-  const { busy, run, error } = useTask();
-  function send() {
-    return run(async () => {
-      const data = await request<{ challenge: string }>("code", { email });
-      setCode("");
-      setChallenge(data.challenge);
-    });
-  }
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!challenge) send();
-        else
-          run(async () => {
-            const user = await request<{ email: string }>("verify", {
-              challenge,
-              code,
-            });
-            done(user.email);
-          });
-      }}
-    >
-      {challenge ? (
-        <>
-          <p>
-            Enter the six-digit code for <b>{email}</b>. It expires in ten
-            minutes.
-          </p>
-          {local && <Inbox />}
-          <label>
-            One-time code
-            <input
-              key="code"
-              inputMode="numeric"
-              autoFocus
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              required
-              maxLength={6}
-              placeholder="000000"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-          <div className={s.row}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setChallenge("")}
-            >
-              Change email
-            </button>
-            <button type="button" disabled={busy} onClick={send}>
-              Resend code
-            </button>
-          </div>
-        </>
-      ) : (
-        <label>
-          Email address
-          <input
-            key="email"
-            required
-            type="email"
-            autoComplete="email"
-            autoFocus
-            value={email}
-            placeholder="you@example.com"
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
-      )}
-      {error}
-      <button className={s.primary} disabled={busy}>
-        {challenge ? "Verify code" : "Send code"}
-        <ArrowRight />
-      </button>
-      {local && !challenge && (
-        <small>
-          For local testing, all codes and invitations go to the test inbox on
-          this computer.
-        </small>
-      )}
-    </form>
-  );
-}
-
-export function Account({
-  children,
-}: {
-  children: (
-    identity: Identity & { email: string },
-    signOut: () => void,
-  ) => ReactNode;
-}) {
-  const [me, set] = useState<Identity>();
-  const { error, run, busy } = useTask();
-  const load = () => run(async () => set(await request<Identity>("session")));
-  useEffect(() => {
-    load();
-  }, []);
-  const signOut = () =>
-    run(async () => {
-      await request("logout");
-      set({ local: !!me?.local });
-    });
-  if (!me)
-    return (
-      <>
-        {error ?? <p>Connecting…</p>}
-        {!busy && error && <button onClick={load}>Try again</button>}
-      </>
-    );
-  if (!me.email)
-    return <Verify local={me.local} done={(email) => set({ ...me, email })} />;
-  return (
-    <>
-      {error}
-      {children({ ...me, email: me.email }, signOut)}
-    </>
-  );
-}
-
-function Enable({
-  c,
-  me,
-  signOut,
-}: {
-  c: Context;
-  me: Identity & { email: string };
-  signOut: () => void;
-}) {
+function Enable({ c }: { c: Context }) {
+  const { me, prompt, signOut, activate } = useAccount("share");
   const { busy, error, run } = useTask();
+  if (!me) return prompt;
   return (
     <>
+      {prompt}
       <div className={s.row}>
         <span>{me.email}</span>
         <button disabled={busy} onClick={signOut}>
           Switch account
         </button>
       </div>
-      <p>
-        You’ll own this model. Anyone you invite can edit after verifying their
-        email. Earlier private versions stay in this browser.
-      </p>
-      {error}
-      <button
-        className={s.primary}
-        disabled={busy}
-        onClick={() =>
-          run(async () => {
-            const ref = c.autosave.ref.current;
-            const saved = await projectInfo(ref.id);
-            if (saved?.shared || saved?.revision !== ref.revision)
-              throw Error(
-                "The project changed in another tab. Reopen it before sharing.",
-              );
-            await request("create", { id: ref.id, as: me.email, model: c.m });
-            await rememberShared(ref.id, { ref, email: me.email });
-            location.replace(livePath(ref.id) + "?share=1");
-          })
-        }
-      >
-        {busy ? "Starting…" : "Start sharing"}
-        <ArrowRight />
-      </button>
+      {!me.beta ? (
+        <Redeem me={me} activate={activate} />
+      ) : (
+        <>
+          <p>
+            You’ll own this model. Anyone you invite can edit after verifying
+            their email. Earlier private versions stay in this browser.
+          </p>
+          {error}
+          <button
+            className={s.primary}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const ref = c.autosave.ref.current;
+                const saved = await projectInfo(ref.id);
+                if (saved?.shared || saved?.revision !== ref.revision)
+                  throw Error(
+                    "The project changed in another tab. Reopen it before sharing.",
+                  );
+                await request("create", {
+                  id: ref.id,
+                  as: me.email,
+                  model: c.m,
+                });
+                await rememberShared(ref.id, { ref, email: me.email });
+                location.replace(livePath(ref.id) + "?share=1");
+              })
+            }
+          >
+            {busy ? "Starting…" : "Start sharing"}
+            <ArrowRight />
+          </button>
+        </>
+      )}
     </>
   );
 }
@@ -265,7 +109,7 @@ function Manage({ room }: { room: Room }) {
         </p>
         <p>
           {transfer
-            ? "You’ll stay an editor. Only the new owner will be able to invite people, remove access or restore versions."
+            ? "The new owner needs beta access. They’ll manage invitations and restores. You’ll stay an editor."
             : "Their active sessions in this model will close immediately."}
         </p>
         {error}
@@ -453,12 +297,10 @@ export function ShareDialog({ c }: { c: Context }) {
               {location.hostname === "127.0.0.1"
                 ? "this computer’s collaboration server"
                 : "the collaboration server"}
-              . Edits will sync to one shared model when connected. Verify your
-              email to become the owner.
+              . Everyone edits one shared model. Your private project stays here
+              until you choose Start sharing.
             </p>
-            <Account>
-              {(me, signOut) => <Enable c={c} me={me} signOut={signOut} />}
-            </Account>
+            <Enable c={c} />
           </>
         )}
       </div>
@@ -583,42 +425,19 @@ export function SharedRoute({
   id: string;
   children: Render;
 }) {
-  const [me, set] = useState<Identity>();
-  const { run, error, busy } = useTask();
-  function load() {
-    run(async () => set(await request<Identity>("session")));
-  }
-  useEffect(load, []);
-  if (!me?.email)
+  const { me, prompt, signOut } = useAccount("join");
+  if (!me)
     return (
       <Gate>
         <p>
-          <KeyRound size={15} /> Verify the email address your teammate invited.
+          <KeyRound size={15} /> Sign in with the email address your teammate
+          invited.
         </p>
-        {me ? (
-          <Verify local={me.local} done={(email) => set({ ...me, email })} />
-        ) : (
-          error || <p>Connecting…</p>
-        )}
-        {error && (
-          <button onClick={load} disabled={busy}>
-            Retry
-          </button>
-        )}
+        {prompt}
       </Gate>
     );
   return (
-    <Connected
-      key={me.email}
-      id={id}
-      email={me.email}
-      signOut={() =>
-        run(async () => {
-          await request("logout");
-          set({ local: me.local });
-        })
-      }
-    >
+    <Connected key={me.email} id={id} email={me.email} signOut={signOut}>
       {children}
     </Connected>
   );

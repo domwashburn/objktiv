@@ -105,7 +105,7 @@ export function auth(store, origin, smtp) {
     }
     return { challenge };
   }
-  function verify(body, res) {
+  function verify(body) {
     const { challenge, code } = body,
       item = codes.get(challenge);
     requireThat(
@@ -126,14 +126,42 @@ export function auth(store, origin, smtp) {
     );
     for (const [key, other] of codes)
       if (other.email === item.email) codes.delete(key);
+    return item.email;
+  }
+  function signIn({ email, identity }, hash, res) {
     const token = randomBytes(32).toString("hex"),
       seconds = 7 * 86400;
-    store.sql("DELETE FROM sessions WHERE expires<=?").run(Date.now());
-    store
-      .sql("INSERT INTO sessions VALUES(?,?,?)")
-      .run(digest(token), item.email, Date.now() + seconds * 1000);
-    res.setHeader("Set-Cookie", cookie(token, seconds));
-    return { email: item.email };
+    const { sql } = store;
+    store.write(() => {
+      sql("INSERT OR IGNORE INTO accounts(email) VALUES(?)").run(email);
+      if (identity) {
+        // Never reassign a subject or replace an existing provider link by email.
+        const { issuer, client, subject } = identity;
+        sql("INSERT OR IGNORE INTO identities VALUES(?,?,?,?)").run(
+          issuer,
+          client,
+          subject,
+          email,
+        );
+        requireThat(
+          sql(
+            "SELECT email FROM identities WHERE issuer=? AND client=? AND subject=?",
+          ).get(issuer, client, subject)?.email === email,
+          403,
+          "Use an email code to sign in to this account.",
+        );
+      }
+      sql("DELETE FROM sessions WHERE expires<=? OR hash=?").run(
+        Date.now(),
+        hash ?? null,
+      );
+      sql("INSERT INTO sessions VALUES(?,?,?)").run(
+        digest(token),
+        email,
+        Date.now() + seconds * 1000,
+      );
+    });
+    res.appendHeader("Set-Cookie", cookie(token, seconds));
   }
   function signOut(hash, res) {
     if (hash) store.sql("DELETE FROM sessions WHERE hash=?").run(hash);
@@ -145,6 +173,7 @@ export function auth(store, origin, smtp) {
     request,
     verify,
     signOut,
+    signIn,
     limit,
     inbox: () => mailbox.filter((m) => Date.now() - m.at < ttl),
     invite: (email, owner, id) =>

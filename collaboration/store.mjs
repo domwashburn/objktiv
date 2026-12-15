@@ -46,6 +46,20 @@ export function storage(filename) {
       id TEXT PRIMARY KEY,owner TEXT NOT NULL,title TEXT NOT NULL, revision INTEGER NOT NULL, model TEXT NOT NULL,
       updated INTEGER NOT NULL, checkpoint INTEGER NOT NULL DEFAULT 0, creation TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS accounts (
+      email TEXT PRIMARY KEY, betaAt INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS identities (
+      issuer TEXT NOT NULL, client TEXT NOT NULL, subject TEXT NOT NULL,
+      email TEXT NOT NULL REFERENCES accounts(email),
+      PRIMARY KEY(issuer,client,subject), UNIQUE(issuer,client,email)
+    );
+    CREATE TABLE IF NOT EXISTS beta_invites (
+      id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, tail TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    -- Preserve owners and signed-in editors from the pre-beta schema.
+    INSERT OR IGNORE INTO accounts SELECT DISTINCT owner,unixepoch()*1000 FROM projects;
+    INSERT OR IGNORE INTO accounts SELECT DISTINCT email,NULL FROM sessions WHERE expires>unixepoch()*1000;
     CREATE TABLE IF NOT EXISTS editors (
       project TEXT REFERENCES projects(id) ON DELETE CASCADE, email TEXT NOT NULL, joined INTEGER,
       PRIMARY KEY(project,email)

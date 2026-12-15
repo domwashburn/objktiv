@@ -8,10 +8,37 @@ Use Node.js 24 or newer. Run `npm ci` once, then `npm run multiplayer`. This bui
 
 1. Open a sample or private model. Choose **Share**, enter `owner@example.test` and choose **Send code**. Open the [local test inbox](http://127.0.0.1:5273/local-inbox) and use the newest code for that address. Choose **Start sharing**.
 2. Invite `editor@example.test`. Copy the project link and paste it into a private window or another browser profile on the same computer. Two normal tabs share one sign-in.
-3. Verify the invited address through the same local inbox. Put the windows side by side, rename an object in **Table** and watch the other window update. **Share** shows who is online. Use the menu beside an editor to remove them or transfer ownership once they have joined.
+3. Verify the invited address through the same local inbox. Put the windows side by side, rename an object in **Table** and watch the other window update. **Share** shows who is online. Use the menu beside an editor to remove them. To transfer ownership, first give the editor beta access using the steps below.
 4. Wait for **Synced**, close both windows and reopen the link. Restarting the server with the same data directory also keeps the model and membership.
 
 **Local testing only.** By default, this server listens on the loopback interface. Anyone with access to the test inbox can read its codes. Use sample data and test addresses. Messages expire after ten minutes and no real mail is sent. Keep the local inbox off public tunnels. The deployed site and this local address have separate libraries.
+
+### Accounts and beta invites
+
+Private editing needs no account. Sign in from **Projects**, **Share** or a shared link. The first successful sign-in creates an account for that verified email address. Signing in alone keeps local projects private.
+
+| You want to | How it works |
+| --- | --- |
+| Edit a teammate’s model | The owner invites your email from **Share**. Sign in with that address. The invitation only covers that model. |
+| Create shared models or take ownership | Sign in, choose **Projects → Beta access**, enter a beta invite code and choose **Activate beta access**. You can also enter the code from **Share**. |
+| Give a coworker beta access | As the beta administrator, choose **Projects → Beta invites → Generate invite code**. Copy the code before closing the dialog and send it privately. Anyone signed in can redeem it once within seven days. Unused codes can be revoked there. |
+
+The default local test administrator is `owner@example.test`. For SMTP, set `OBJECTIFY_BETA_ADMIN` to the administrator’s email address. Without it, no one can issue codes in SMTP mode. Administration gives no access to other people's models. Owners from the previous multiplayer build keep creator access. Codes are stored as hashes with a four-character hint. The six-digit email code signs you in and expires in ten minutes. A beta code starts with `OOUX-` and unlocks sharing for one account.
+
+### Optional Google and ChatGPT sign-in
+
+Email codes work on their own. Add the desired provider variables to the server environment or the ignored `.env.local` file and restart `npm run multiplayer`. Keep secrets out of `VITE_` variables. Register the exact callback at the provider. For a hosted server, replace the local origin with `OBJECTIFY_ORIGIN` and use a separate registered client. Use a provider-approved origin for real sign-in testing.
+
+| Provider | Server variables | Local callback |
+| --- | --- | --- |
+| [Google OAuth web application](https://developers.google.com/identity/protocols/oauth2/web-server) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `http://127.0.0.1:5273/auth/google/callback` |
+| [Sign in with ChatGPT for websites](https://developers.openai.com/siwc/website) | `OPENAI_CLIENT_ID`, `OPENAI_CLIENT_SECRET` | `http://127.0.0.1:5273/auth/chatgpt/callback` |
+
+[OpenAI requires partner approval](https://developers.openai.com/siwc/request-client-id) for website sign-in. Use a registered OAuth client. An API key cannot enable this button. Only for a registered public client, omit the secret and set `OPENAI_CLIENT_AUTH=none`.
+
+Buttons appear only for configured providers. The server requests identity scopes, checks the signed ID token, and links the provider’s issuer, client and subject to the verified email account. It discards provider tokens and issues its own seven-day session. A missing or unverified address, a conflicting identity or a [Google address outside Gmail and Workspace](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token) requires email verification through Objectify. Model contents stay out of the sign-in requests.
+
+The [Google sign-in asset](https://developers.google.com/identity/branding-guidelines) and [ChatGPT sign-in asset](https://developers.openai.com/siwc/website) are bundled locally. The browser contacts the provider only when the user chooses it.
 
 ### Shared projects
 
@@ -24,9 +51,9 @@ Use Node.js 24 or newer. Run `npm ci` once, then `npm run multiplayer`. This bui
 
 The server uses SQLite in `.objectify-live/` with a write-ahead log. The database stores shared projects, changes, versions, membership and hashed sessions. Set `OBJECTIFY_DATA` to use another persistent directory and `PORT` to change the listening port. Run a single instance for each database. A room lives in memory while people are connected. WebSockets carry field changes addressed by record ID, batched at 55 ms with one outstanding write per tab. The service journals changes before broadcasting them and periodically compacts the journal. Each model is limited to 16 MiB.
 
-For a remote pilot, put this Node service behind HTTPS with WebSocket upgrades, preserve the original Host header and set `OBJECTIFY_ORIGIN` to the exact HTTPS origin without a trailing slash. Configure `SMTP_URL` and `MAIL_FROM` on the server. Public mode refuses to start without mail configuration and disables the test inbox. Use a separate data directory for real email identities. Configure database backups and test mail delivery before inviting coworkers. The static here.now build does not run this service.
+For a remote pilot, put this Node service behind HTTPS with WebSocket upgrades, preserve the original Host header and set `OBJECTIFY_ORIGIN` to the exact HTTPS origin without a trailing slash. Configure `SMTP_URL`, `MAIL_FROM` and `OBJECTIFY_BETA_ADMIN` on the server. Disable query string logging for OAuth callback paths. Public mode refuses to start without mail configuration and disables the test inbox. Use a separate data directory for real email identities. Configure database backups and test mail delivery before inviting coworkers. The static here.now build does not run this service.
 
-Run `npm run test:multiplayer` for isolated browser tests with temporary SQLite data and local mail. It uses the same `CHROMIUM_PATH` option as the editor checks.
+Run `npm run test:multiplayer` for isolated browser tests with temporary SQLite data, local mail and simulated OAuth providers that issue signed test tokens. Live provider verification requires registered clients. The test uses the same `CHROMIUM_PATH` option as the editor checks.
 
 ## Production address
 

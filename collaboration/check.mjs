@@ -1,4 +1,5 @@
 import { chromium, expect } from "@playwright/test";
+import { checkOAuth } from "./check-oauth.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,13 +31,22 @@ const data = await mkdtemp(join(tmpdir(), "objectify-multiplayer-"));
 const port = String(22000 + Math.floor(Math.random() * 16000));
 const origin = "http://127.0.0.1:" + port;
 let server, browser;
-async function start() {
-  server = spawn(process.execPath, ["collaboration/server.mjs"], {
+async function start(mock = false) {
+  const options = mock
+    ? ["--import", "./collaboration/mock-providers.mjs"]
+    : [];
+  server = spawn(process.execPath, [...options, "collaboration/server.mjs"], {
     env: {
       ...process.env,
       PORT: port,
       OBJECTIFY_DATA: data,
       OBJECTIFY_ORIGIN: "",
+      OBJECTIFY_BETA_ADMIN: owner,
+      GOOGLE_CLIENT_ID: mock ? "google-test" : "",
+      GOOGLE_CLIENT_SECRET: mock ? "google-secret" : "",
+      OPENAI_CLIENT_ID: mock ? "chatgpt-test" : "",
+      OPENAI_CLIENT_SECRET: mock ? "chatgpt-secret" : "",
+      OPENAI_CLIENT_AUTH: "",
       SMTP_URL: "",
       MAIL_FROM: "",
     },
@@ -139,6 +149,15 @@ try {
   await click(a, "Share");
   await a.getByLabel("Email address").waitFor();
   await shot(a, "enable");
+  await expect(a.getByRole("button", { name: /Continue with/ })).toHaveCount(0);
+  expect(
+    await post(a, "oauth/start", {
+      provider: "google",
+      flow: "share",
+      path: "/",
+    }),
+  ).toBe(400);
+  expect(await post(a, "beta/issue", {})).toBe(401);
   await verify(a, owner);
   await click(a, "Start sharing");
   await a.getByLabel("Invite an editor").waitFor();
@@ -175,6 +194,9 @@ try {
   await verify(b, editor);
   await synced(b);
   await a.getByText("2 online").waitFor();
+  expect(await post(b, "create", { id })).toBe(403);
+  expect(await post(b, "beta/issue", {})).toBe(403);
+  expect(await post(a, "transfer", { id, email: editor })).toBe(403);
   await shot(a, "share");
   await a.setViewportSize({ width: 375, height: 740 });
   await shot(a, "mobile");
@@ -186,6 +208,18 @@ try {
   await expect(
     a.getByRole("button", { name: "Open shared File management" }),
   ).toBeVisible();
+  await click(a, "Beta invites");
+  await click(a, "Generate invite code");
+  const codeInput = a.getByLabel("New beta invite code");
+  const revoked = await codeInput.inputValue();
+  expect(revoked).toMatch(/^OOUX(-[A-Z0-9]{4}){3}$/);
+  await click(a, "Revoke code ending in " + revoked.slice(-4));
+  await expect(codeInput).toHaveCount(0);
+  expect(await post(b, "beta/redeem", { code: revoked })).toBe(400);
+  await click(a, "Generate invite code");
+  const betaCode = await codeInput.inputValue();
+  await shot(a, "beta-admin");
+  await click(a, "View projects");
   await click(a, "Close projects");
   const localCopy = await a.evaluate(async (id) => {
     const get = (req) =>
@@ -316,8 +350,23 @@ try {
   });
   await expect(names(a).nth(3)).toHaveValue("Waiting for acknowledgement");
   await synced(b);
+  if (await b.getByRole("button", { name: "Show sidebar" }).isVisible())
+    await click(b, "Show sidebar");
+  await click(b, "Projects");
+  await click(b, "Beta access");
+  await b.getByLabel("Beta invite code").fill(betaCode.toLowerCase());
+  await shot(b, "beta-editor");
+  await click(b, "Activate beta access");
+  await b.getByText(/Beta access active/).waitFor();
+  await click(b, "View projects");
+  await click(b, "Close projects");
+  expect(await post(c, "beta/redeem", { code: betaCode })).toBe(400);
+  expect(await post(b, "beta/issue", {})).toBe(403);
+  console.log(
+    "Admin-only beta invites, revocation, creator activation and replay rejection passed",
+  );
   await stop();
-  await start();
+  await start(true);
   await a.reload();
   await b.reload();
   await synced(a);
@@ -341,6 +390,7 @@ try {
   expect(await post(a, "access", { id })).toBe(403);
   await a.reload();
   await expect(a.getByRole("alert")).toContainText("invited");
+  await checkOAuth({ page, url, origin, editor, shot, synced, click });
   expect(errors).toEqual([]);
   console.log(
     "Ownership transfer, immediate revocation and fresh access checks passed",

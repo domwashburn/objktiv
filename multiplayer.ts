@@ -9,7 +9,17 @@ export const livePath = (id: string) => "/p/" + id;
 export const routeId = multiplayer
   ? location.pathname.match(/^\/p\/([0-9a-f-]{36})(?:\/|$)/)?.[1]
   : undefined;
-export type Identity = { email?: string; local: boolean };
+export type Provider = "google" | "chatgpt";
+export type Identity = {
+  email?: string;
+  local: boolean;
+  providers: Provider[];
+  beta?: boolean;
+  admin?: boolean;
+};
+export function loginFlow() {
+  return multiplayer ? new URLSearchParams(location.search).get("auth") : null;
+}
 export type LibraryEntry = {
   id: string;
   title: string;

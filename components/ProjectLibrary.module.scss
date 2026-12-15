@@ -227,6 +227,18 @@ dialog.library {
     align-items: center;
     gap: 8px;
   }
+  .local {
+    flex-wrap: wrap;
+    min-width: 0;
+    span {
+      overflow-wrap: anywhere;
+      min-width: 0;
+    }
+    button {
+      color: $accent;
+      font-weight: 550;
+    }
+  }
   button.access {
     color: $accent;
     font-size: 12px;

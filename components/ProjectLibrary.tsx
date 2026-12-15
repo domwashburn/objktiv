@@ -18,11 +18,9 @@ import {
 import type { Context } from "../main";
 import { download } from "../model";
 import { exportSnapshot } from "../ooux";
-const Account = lazy(() =>
-  import("./Sharing").then((m) => ({ default: m.Account })),
-);
 import {
   multiplayer,
+  loginFlow,
   livePath,
   request,
   type Identity,
@@ -43,6 +41,10 @@ import {
 import { Dialog, NameDialog } from "./Workspace";
 import { OfflineStatus } from "./AppAccess";
 import s from "./ProjectLibrary.module.scss";
+
+const AccountDialog =
+  multiplayer &&
+  lazy(() => import("./Account").then((m) => ({ default: m.AccountDialog })));
 
 export function Preview({
   info: { nodes, edges, frames = [] },
@@ -152,7 +154,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
   const [projects, setProjects] = useState<ProjectInfo[]>();
   const [shared, setShared] = useState<LibraryEntry[]>([]);
   const [identity, identify] = useState<Identity>();
-  const [login, signIn] = useState(false);
+  const [login, signIn] = useState(
+    () =>
+      loginFlow() === "projects" &&
+      new URLSearchParams(location.search).has("error"),
+  );
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [menu, setMenu] = useState<string>();
@@ -475,7 +481,12 @@ export function ProjectLibrary({ c }: { c: Context }) {
               <span className={s.local}>
                 {identity?.email ? (
                   <>
-                    <Users /> {identity.email}
+                    <Users /> <span>{identity.email}</span>
+                    {(identity.admin || !identity.beta) && (
+                      <button onClick={() => signIn(true)}>
+                        {identity.admin ? "Beta invites" : "Beta access"}
+                      </button>
+                    )}
                     <button
                       onClick={() =>
                         run(async () => {
@@ -523,24 +534,15 @@ export function ProjectLibrary({ c }: { c: Context }) {
           </footer>
         </div>
       </dialog>
-      {login && (
-        <Dialog title="Shared projects" close={() => signIn(false)}>
-          <Suspense fallback={null}>
-            <Account>
-              {(me) => (
-                <button
-                  className={s.new}
-                  onClick={() => {
-                    signIn(false);
-                    refresh();
-                  }}
-                >
-                  View projects for {me.email}
-                </button>
-              )}
-            </Account>
-          </Suspense>
-        </Dialog>
+      {AccountDialog && login && (
+        <Suspense fallback={null}>
+          <AccountDialog
+            close={() => {
+              signIn(false);
+              refresh();
+            }}
+          />
+        </Suspense>
       )}
       {action &&
         (action.kind === "Delete" ? (

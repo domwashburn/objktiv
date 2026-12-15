@@ -9,6 +9,12 @@ import { readActiveModel } from "./sample.mjs";
 const files = new Set(
   (await readdir("dist", { recursive: true })).map((file) => "/" + file),
 );
+// The private offline shell should have no sign-in or multiplayer chunks.
+expect(
+  [...files].filter((file) =>
+    /^\/assets\/(Account|Sharing|google-signin|chatgpt-signin)-/.test(file),
+  ),
+).toEqual([]);
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",

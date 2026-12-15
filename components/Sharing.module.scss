@@ -310,3 +310,53 @@ nav button.trigger.trigger {
     overflow-wrap: anywhere;
   }
 }
+
+.body.body {
+  .providers,
+  .code {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .providers button {
+    min-height: 40px;
+    border: 1px solid #747775;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    color: #1f1f1f;
+    background: white;
+    gap: 10px;
+    padding: 8px 12px;
+    &::before {
+      content: "";
+      width: 20px;
+      height: 20px;
+      flex: none;
+      background: url("./google-signin.png?inline") center / 40px no-repeat;
+    }
+    &[data-oai-siwc-button]::before {
+      background: url("./chatgpt-signin.svg?inline") center / contain no-repeat;
+    }
+    &:hover {
+      background: #f6f6f8;
+    }
+  }
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    &::before,
+    &::after {
+      content: "";
+      height: 1px;
+      flex: 1;
+      background: $line;
+    }
+  }
+  .code input {
+    font-family: monospace;
+    min-width: 0;
+  }
+}

@@ -24,7 +24,13 @@ import {
   SaveWarning,
 } from "./components/ProjectLibrary";
 import { prepare, restoreTab, saveProject, type Project } from "./projects";
-import { multiplayer, routeId, useSharedEdits, type Room } from "./multiplayer";
+import {
+  loginFlow,
+  multiplayer,
+  routeId,
+  useSharedEdits,
+  type Room,
+} from "./multiplayer";
 import { ShareButton } from "./components/ShareButton";
 import { useAutosave } from "./useAutosave";
 import { useAvailability } from "./offline";
@@ -90,15 +96,27 @@ import {
   X,
 } from "lucide-react";
 import s from "./components/ui.module.scss";
-const ShareDialog = lazy(() =>
-  import("./components/Sharing").then((mod) => ({ default: mod.ShareDialog })),
-);
-const SharedRoute = lazy(() =>
-  import("./components/Sharing").then((mod) => ({ default: mod.SharedRoute })),
-);
-const SyncWarning = lazy(() =>
-  import("./components/Sharing").then((mod) => ({ default: mod.SyncWarning })),
-);
+const ShareDialog =
+  multiplayer &&
+  lazy(() =>
+    import("./components/Sharing").then((mod) => ({
+      default: mod.ShareDialog,
+    })),
+  );
+const SharedRoute =
+  multiplayer &&
+  lazy(() =>
+    import("./components/Sharing").then((mod) => ({
+      default: mod.SharedRoute,
+    })),
+  );
+const SyncWarning =
+  multiplayer &&
+  lazy(() =>
+    import("./components/Sharing").then((mod) => ({
+      default: mod.SyncWarning,
+    })),
+  );
 const SnapshotDialogs = lazy(() =>
   import("./components/Snapshots").then((mod) => ({
     default: mod.SnapshotDialogs,
@@ -108,24 +126,32 @@ export type Context = ReturnType<typeof useModel>;
 type EditorProject = Project & { welcome?: boolean; fitSections?: string[] };
 type Activate = (project: EditorProject | undefined) => void;
 function useModel(project: EditorProject, activate: Activate, room?: Room) {
-  const [sharing, setSharing] = useState(
-    () => !!room && location.search === "?share=1",
+  const [returnToProjects] = useState(() => loginFlow() === "projects");
+  const [sharing, setSharing] = useState(() =>
+    room
+      ? location.search === "?share=1"
+      : !!project.revision && loginFlow() === "share",
   );
   useEffect(() => {
-    if (sharing && location.search === "?share=1")
+    if (
+      (sharing && location.search === "?share=1") ||
+      (returnToProjects && location.search === "?auth=projects")
+    )
       window.history.replaceState(window.history.state, "", location.pathname);
-  }, [sharing]);
+  }, [sharing, returnToProjects]);
   const { past, future } = useRef<{ past: Model[]; future: Model[] }>({
     past: [],
     future: [],
   }).current;
-  const [emptyLibrary] = useState(() => !!project.welcome && hiddenGuide());
-  const [library, showLibrary] = useState(emptyLibrary);
+  const [emptyLibrary] = useState(
+    () => !!project.welcome && (returnToProjects || hiddenGuide()),
+  );
+  const [library, showLibrary] = useState(emptyLibrary || returnToProjects);
   const [snapshots, showSnapshots] = useState<SnapshotView>();
   const availability = useAvailability();
   const [accessOpen, showAccess] = useState(false);
   const [guide, showGuide] = useState<GuideMode | undefined>(() =>
-    room || hiddenGuide()
+    room || sharing || returnToProjects || hiddenGuide()
       ? undefined
       : project.welcome
         ? "welcome"
@@ -1027,8 +1053,8 @@ function App({
         )}
         <Suspense fallback={null}>
           {c.snapshots && <SnapshotDialogs c={c} view={c.snapshots} />}
-          {multiplayer && c.sharing && <ShareDialog c={c} />}
-          {multiplayer && room && <SyncWarning c={c} />}
+          {ShareDialog && c.sharing && <ShareDialog c={c} />}
+          {SyncWarning && room && <SyncWarning c={c} />}
         </Suspense>
       </main>
     </div>
@@ -1071,7 +1097,7 @@ function openPrivate(project?: EditorProject) {
 }
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter basename={routeId ? "/p/" + routeId : "/"}>
-    {routeId ? (
+    {SharedRoute && routeId ? (
       <Suspense fallback={null}>
         <SharedRoute id={routeId}>
           {(project, room) => (

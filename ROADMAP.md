@@ -57,13 +57,14 @@ Start every export from the current model or a selected version. Freeze that sta
 
 **Status** — Built on `codex/multiplayer` for local testing. The hosted app remains on Phase 2. A local Node service keeps the model and version history in SQLite. The owner can invite, revoke and transfer ownership. Verified editors can join through a stable link, co-edit, see presence and save named versions. The local test inbox simulates email.
 
-- On **Share**, explain that the service will store the model so coworkers can reopen it after everyone closes the app. Verify the owner's email with a one-time code. Private projects stay on-device until the owner chooses to share.
+- On **Share**, explain that the service will store the model so coworkers can reopen it after everyone closes the app. Private projects stay on-device until the owner chooses to share. The first sign-in creates an account through an email code or a configured Google or ChatGPT provider.
+- Gate new shared models and transfers to new owners with [single-use beta codes](README.md#accounts-and-beta-invites). Only the configured administrator can issue or revoke unused codes. A project invite is enough to edit that project.
 - After the service confirms the initial save, switch the existing library entry to the live project. If sharing fails, keep the private project intact. Retrying must reuse the same project ID.
 - The original browser recognizes project IDs in existing snapshots and offers to open the shared project. Never put sharing credentials into files.
-- Invite specific email addresses. Verify each invitee with a one-time code and check membership on the server. A link alone grants no access. Keep collaboration access separate from the roles being designed inside a model.
+- Invite specific email addresses. Match the verified email to project membership on the server. A link alone grants no access. Keep collaboration access separate from the roles being designed inside a model.
 - Use WebSockets for live edits and presence. Persist accepted changes on the server. Pause shared editing while disconnected and preserve unacknowledged edits for reconciliation on reconnect.
 
-**Remote pilot** — Configure HTTPS, SMTP, persistent storage and backups for a single service instance. Test two separate devices with real delivery and a restore from backup before switching the public domain.
+**Remote pilot** — Configure HTTPS, SMTP, a beta administrator, persistent storage and backups for a single service instance. Test registered OAuth clients before enabling their buttons. ChatGPT website sign-in requires [OpenAI approval](https://developers.openai.com/siwc/request-client-id). Test two separate devices with real delivery and a restore from backup before switching the public domain.
 
 **Release check** — Two invited designers edit the same model, close both windows and reopen the link. Both changes survive. An uninvited or revoked user cannot access the live model.
 
