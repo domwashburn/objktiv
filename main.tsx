@@ -126,7 +126,11 @@ export type Context = ReturnType<typeof useModel>;
 type EditorProject = Project & { welcome?: boolean; fitSections?: string[] };
 type Activate = (project: EditorProject | undefined) => void;
 function useModel(project: EditorProject, activate: Activate, room?: Room) {
-  const [returnToProjects] = useState(() => loginFlow() === "projects");
+  const [returnToProjects] = useState(
+    () =>
+      loginFlow() === "projects" ||
+      (multiplayer && location.search === "?projects=1"),
+  );
   const [sharing, setSharing] = useState(() =>
     room
       ? location.search === "?share=1"
@@ -135,7 +139,9 @@ function useModel(project: EditorProject, activate: Activate, room?: Room) {
   useEffect(() => {
     if (
       (sharing && location.search === "?share=1") ||
-      (returnToProjects && location.search === "?auth=projects")
+      (returnToProjects &&
+        (location.search === "?auth=projects" ||
+          location.search === "?projects=1"))
     )
       window.history.replaceState(window.history.state, "", location.pathname);
   }, [sharing, returnToProjects]);

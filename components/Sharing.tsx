@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Check,
@@ -13,12 +13,21 @@ import { Dialog } from "./Workspace";
 import type { Context } from "../main";
 import { projectInfo, rememberShared, type Project } from "../projects";
 import { exportSnapshot } from "../ooux";
-import { request, livePath, useRoom, type Identity } from "../multiplayer";
+import {
+  request,
+  livePath,
+  useRoom,
+  roleLabel,
+  type InviteRole,
+  type Identity,
+} from "../multiplayer";
 import s from "./Sharing.module.scss";
 import { Room } from "../room";
 import { Avatar } from "./ShareButton";
 import ui from "./ui.module.scss";
 import { useAccount, Inbox, Redeem, useTask } from "./Account";
+
+const Viewer = lazy(() => import("./Viewer"));
 
 function Enable({ c }: { c: Context }) {
   const { me, prompt, signOut, activate } = useAccount("share");
@@ -38,8 +47,8 @@ function Enable({ c }: { c: Context }) {
       ) : (
         <>
           <p>
-            You’ll own this model. Anyone you invite can edit after verifying
-            their email. Earlier private versions stay in this browser.
+            You’ll own this model. Only people you invite can view or edit it
+            after signing in. Earlier private versions stay in this browser.
           </p>
           {error}
           <button
@@ -73,7 +82,8 @@ function Enable({ c }: { c: Context }) {
 }
 
 function Manage({ room }: { room: Room }) {
-  const { owner, editors, online } = useRoom(room);
+  const { owner, members, online } = useRoom(room);
+  const [inviteRole, setInviteRole] = useState<InviteRole>("viewer");
   const [email, setEmail] = useState("");
   const [local, setLocal] = useState(false);
   const [status, setStatus] = useState("");
@@ -90,12 +100,25 @@ function Manage({ room }: { room: Room }) {
   }, []);
   const isOwner = owner === room.email;
   const link = location.origin + livePath(room.id);
-  const list = [{ email: owner, joined: 1 }, ...editors];
-  const invite = (email: string) =>
+  const list = [
+    { email: owner, joined: 1, role: "owner" as const },
+    ...members,
+  ];
+  const changeRole = (email: string, role: InviteRole) =>
     run(async () => {
       setStatus("");
-      await room.call("invite", { email });
+      await room.call("role", { email, role });
+      open("");
+      setStatus(
+        email + " is now " + (role === "viewer" ? "a viewer" : "an editor"),
+      );
+    });
+  const invite = (email: string, role: InviteRole) =>
+    run(async () => {
+      setStatus("");
+      await room.call("invite", { email, role });
       setEmail("");
+      setInviteRole("viewer");
       open("");
       setStatus("Invitation sent to " + email);
     });
@@ -144,11 +167,11 @@ function Manage({ room }: { room: Room }) {
           className={s.invite}
           onSubmit={(e) => {
             e.preventDefault();
-            invite(email.trim());
+            invite(email.trim(), inviteRole);
           }}
         >
           <label>
-            Invite an editor
+            Invite by email
             <input
               type="email"
               required
@@ -157,6 +180,17 @@ function Manage({ room }: { room: Room }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
+          </label>
+          <label>
+            Role
+            <select
+              aria-label="Invite role"
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value as InviteRole)}
+            >
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
           </label>
           <button className={s.primary} disabled={busy || !email.trim()}>
             Invite
@@ -170,12 +204,7 @@ function Manage({ room }: { room: Room }) {
       <div className={s.list}>
         {list.map((person) => {
           const self = person.email === room.email;
-          const role =
-            person.email === owner
-              ? "Owner"
-              : person.joined
-                ? "Editor"
-                : "Invited";
+          const role = roleLabel[person.role];
           return (
             <div key={person.email}>
               <div className={s.person}>
@@ -186,6 +215,7 @@ function Manage({ room }: { room: Room }) {
                 <span title={person.email}>
                   {person.email}
                   {self && " (you)"}
+                  {!person.joined && <small>Invited</small>}
                 </span>
                 {isOwner && !self ? (
                   <button
@@ -202,9 +232,20 @@ function Manage({ room }: { room: Room }) {
                   <small>{role}</small>
                 )}
               </div>
-              {isOwner && menu === person.email && (
+              {isOwner && person.role !== "owner" && menu === person.email && (
                 <div className={s.manage}>
-                  {person.joined ? (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      changeRole(
+                        person.email,
+                        person.role === "editor" ? "viewer" : "editor",
+                      )
+                    }
+                  >
+                    {person.role === "editor" ? "Make viewer" : "Make editor"}
+                  </button>
+                  {person.joined && person.role === "editor" && (
                     <button
                       onClick={() =>
                         setConfirm({ action: "transfer", email: person.email })
@@ -212,10 +253,13 @@ function Manage({ room }: { room: Room }) {
                     >
                       Make owner
                     </button>
-                  ) : (
+                  )}
+                  {!person.joined && (
                     <button
                       disabled={busy}
-                      onClick={() => invite(person.email)}
+                      onClick={() =>
+                        invite(person.email, person.role as InviteRole)
+                      }
                     >
                       Resend invite
                     </button>
@@ -297,8 +341,8 @@ export function ShareDialog({ c }: { c: Context }) {
               {location.hostname === "127.0.0.1"
                 ? "this computer’s collaboration server"
                 : "the collaboration server"}
-              . Everyone edits one shared model. Your private project stays here
-              until you choose Start sharing.
+              . It stays invite-only. Nothing leaves this browser until you
+              choose Start sharing.
             </p>
             <Enable c={c} />
           </>
@@ -395,7 +439,7 @@ function Connected({
   useEffect(room.start, [room]);
   useEffect(() => {
     if (state.project) rememberShared(id).catch(() => {});
-  }, [state.project, id]);
+  }, [state.project?.id, id]);
   if (state.denied)
     return (
       <Gate>
@@ -415,6 +459,12 @@ function Connected({
           Retry connection
         </button>
       </Gate>
+    );
+  if (state.role === "viewer")
+    return (
+      <Suspense fallback={<Gate>Opening model…</Gate>}>
+        <Viewer model={state.project.model} room={room} signOut={signOut} />
+      </Suspense>
     );
   return children(state.project, room);
 }

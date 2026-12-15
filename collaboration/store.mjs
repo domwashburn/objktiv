@@ -36,6 +36,19 @@ export function checked(id, model) {
 }
 export function storage(filename) {
   const db = new DatabaseSync(filename);
+  // Upgrade existing grants in place, including outstanding editor invitations.
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='editors'",
+      )
+      .get()
+  ) {
+    db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE editors RENAME TO members;
+      ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'editor' CHECK(role IN ('viewer','editor'));
+      COMMIT;`);
+  }
   db.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA synchronous=FULL;
@@ -60,11 +73,12 @@ export function storage(filename) {
     -- Preserve owners and signed-in editors from the pre-beta schema.
     INSERT OR IGNORE INTO accounts SELECT DISTINCT owner,unixepoch()*1000 FROM projects;
     INSERT OR IGNORE INTO accounts SELECT DISTINCT email,NULL FROM sessions WHERE expires>unixepoch()*1000;
-    CREATE TABLE IF NOT EXISTS editors (
+    CREATE TABLE IF NOT EXISTS members (
       project TEXT REFERENCES projects(id) ON DELETE CASCADE, email TEXT NOT NULL, joined INTEGER,
+      role TEXT NOT NULL DEFAULT 'editor' CHECK(role IN ('viewer','editor')),
       PRIMARY KEY(project,email)
     );
-    CREATE INDEX IF NOT EXISTS byEmail ON editors(email);
+    CREATE INDEX IF NOT EXISTS byEmail ON members(email);
     CREATE TABLE IF NOT EXISTS edits (
       project TEXT REFERENCES projects(id) ON DELETE CASCADE, revision INTEGER NOT NULL, ops TEXT NOT NULL,
       PRIMARY KEY(project,revision)
@@ -95,21 +109,22 @@ export function storage(filename) {
     sql(
       "SELECT owner,title,revision,updated,checkpoint FROM projects WHERE id=?",
     ).get(id);
-  const editor = (id, email) =>
-    sql("SELECT joined FROM editors WHERE project=? AND email=?").get(
+  const member = (id, email) =>
+    sql("SELECT joined,role FROM members WHERE project=? AND email=?").get(
       id,
       email,
     );
   function access(id, email, ownerOnly = false) {
     const p = meta(id);
+    const role = p?.owner === email ? "owner" : member(id, email)?.role;
     requireThat(
-      p && (p.owner === email || (!ownerOnly && editor(id, email))),
+      p && role && (!ownerOnly || role === "owner"),
       403,
       ownerOnly
         ? "Only the owner can do that."
         : "Sign in with an invited email address to open this project.",
     );
-    return p;
+    return { ...p, role };
   }
   function create(id, email, model, creation) {
     const existing = sql("SELECT owner, creation FROM projects WHERE id=?").get(
@@ -131,21 +146,25 @@ export function storage(filename) {
   function members(id) {
     return {
       owner: meta(id).owner,
-      editors: sql(
-        "SELECT email, joined FROM editors WHERE project=? ORDER BY email",
+      members: sql(
+        "SELECT email, joined, role FROM members WHERE project=? ORDER BY email",
       ).all(id),
     };
   }
   function transfer(id, email) {
     const p = meta(id);
+    const next = member(id, email);
+    requireThat(next?.joined, 400, "The new owner must join first.");
     requireThat(
-      editor(id, email)?.joined,
-      400,
-      "The new owner must join first.",
+      next.role === "editor",
+      403,
+      "Make this viewer an editor before transferring ownership.",
     );
     write(() => {
-      sql("DELETE FROM editors WHERE project=? AND email=?").run(id, email);
-      sql("INSERT INTO editors VALUES (?,?,?)").run(id, p.owner, Date.now());
+      sql("DELETE FROM members WHERE project=? AND email=?").run(id, email);
+      sql(
+        "INSERT INTO members(project,email,joined,role) VALUES (?,?,?,'editor')",
+      ).run(id, p.owner, Date.now());
       sql("UPDATE projects SET owner=? WHERE id=?").run(email, id);
     });
   }
@@ -230,7 +249,7 @@ export function storage(filename) {
     sql,
     write,
     access,
-    editor,
+    member,
     create,
     load,
     members,

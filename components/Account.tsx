@@ -249,8 +249,8 @@ export function Redeem({
       }}
     >
       <p>
-        You can edit any model you’re invited to. To share your own models or
-        take ownership, enter a beta invite code.
+        You can open models shared with you. To share your own models or take
+        ownership, enter a beta invite code.
       </p>
       <label>
         Beta invite code
@@ -297,7 +297,7 @@ function BetaInvites({ email }: { email: string }) {
       <strong>Beta invites</strong>
       <p>
         Each code lets one person create and own shared models. It expires in
-        seven days. To invite an editor to a single model, use Share in that
+        seven days. To invite a viewer or editor to one model, use Share in that
         model.
       </p>
       <button

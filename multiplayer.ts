@@ -20,7 +20,11 @@ export type Identity = {
 export function loginFlow() {
   return multiplayer ? new URLSearchParams(location.search).get("auth") : null;
 }
+export type InviteRole = "viewer" | "editor";
+export type ProjectRole = InviteRole | "owner";
+export const roleLabel = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
 export type LibraryEntry = {
+  role: ProjectRole;
   id: string;
   title: string;
   owner: string;
@@ -57,11 +61,13 @@ export async function request<T = void>(
 }
 export type People = {
   owner: string;
-  editors: { email: string; joined: number | null }[];
+  members: { email: string; joined: number | null; role: InviteRole }[];
   online: string[];
 };
 export type LiveState = People & {
   project?: Project;
+  role?: ProjectRole;
+  discarded?: boolean;
   connected: boolean;
   denied?: string;
   dirty: boolean;
@@ -71,7 +77,7 @@ export type LiveState = People & {
 };
 export const empty: LiveState = {
   owner: "",
-  editors: [],
+  members: [],
   online: [],
   connected: false,
   dirty: false,
@@ -97,7 +103,8 @@ export function useSharedEdits(
   const rendered = useRef(model),
     generation = useRef(state.remote);
   useLayoutEffect(() => {
-    if (!room || !room.model || state.conflict) return;
+    if (!room || !room.model || state.conflict || state.role === "viewer")
+      return;
     if (rendered.current !== model) {
       room.change(rendered.current, model);
       rendered.current = model;

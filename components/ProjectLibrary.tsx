@@ -22,6 +22,7 @@ import {
   multiplayer,
   loginFlow,
   livePath,
+  roleLabel,
   request,
   type Identity,
   type LibraryEntry,
@@ -359,8 +360,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
                 >
                   <span className={s.preview}>
                     <span className={s.shared}>
-                      <Users /> Shared ·{" "}
-                      {identity?.email === item.owner ? "Owner" : "Editor"}
+                      <Users /> Shared · {roleLabel[item.role]}
                     </span>
                   </span>
                   <span className={s.name}>

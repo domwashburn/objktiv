@@ -7,8 +7,8 @@ Run `npm ci` and `npm run dev` to start the browser app. Use `npm run build` to 
 Use Node.js 24 or newer. Run `npm ci` once, then `npm run multiplayer`. This builds the multiplayer client in `dist-live/` and starts one Node process at [127.0.0.1:5273](http://127.0.0.1:5273/). The regular dev and static builds keep the private workflow. There is no separate database setup.
 
 1. Open a sample or private model. Choose **Share**, enter `owner@example.test` and choose **Send code**. Open the [local test inbox](http://127.0.0.1:5273/local-inbox) and use the newest code for that address. Choose **Start sharing**.
-2. Invite `editor@example.test`. Copy the project link and paste it into a private window or another browser profile on the same computer. Two normal tabs share one sign-in.
-3. Verify the invited address through the same local inbox. Put the windows side by side, rename an object in **Table** and watch the other window update. **Share** shows who is online. Use the menu beside an editor to remove them. To transfer ownership, first give the editor beta access using the steps below.
+2. Enter `editor@example.test` and choose **Editor** or leave the default **Viewer** for read-only access. Choose **Invite**. Copy the project link and paste it into a private window or another browser profile on the same computer. Two normal tabs share one sign-in.
+3. Verify the invited address through the same local inbox. Put the windows side by side, rename an object in **Table** as the owner and watch the other window update. In **Share → People with access**, select the role beside a person to switch between **Viewer** and **Editor**, resend a pending invitation or remove access. To transfer ownership, first give the editor beta access using the steps below.
 4. Wait for **Synced**, close both windows and reopen the link. Restarting the server with the same data directory also keeps the model and membership.
 
 **Local testing only.** By default, this server listens on the loopback interface. Anyone with access to the test inbox can read its codes. Use sample data and test addresses. Messages expire after ten minutes and no real mail is sent. Keep the local inbox off public tunnels. The deployed site and this local address have separate libraries.
@@ -19,7 +19,7 @@ Private editing needs no account. Sign in from **Projects**, **Share** or a shar
 
 | You want to | How it works |
 | --- | --- |
-| Edit a teammate’s model | The owner invites your email from **Share**. Sign in with that address. The invitation only covers that model. |
+| View or edit a teammate’s model | The owner invites your email from **Share** and sets your role. Sign in with that address. The invitation only covers that model and needs no beta code. |
 | Create shared models or take ownership | Sign in, choose **Projects → Beta access**, enter a beta invite code and choose **Activate beta access**. You can also enter the code from **Share**. |
 | Give a coworker beta access | As the beta administrator, choose **Projects → Beta invites → Generate invite code**. Copy the code before closing the dialog and send it privately. Anyone signed in can redeem it once within seven days. Unused codes can be revoked there. |
 
@@ -43,6 +43,8 @@ The [Google sign-in asset](https://developers.google.com/identity/branding-guide
 ### Shared projects
 
 - Starting a share moves the current model to one server project with the same ID. The local library keeps a reference. Previously saved private versions stay in the original browser and are labeled **Private** there. Sharing access is independent of the roles and permissions described inside a model.
+- **Viewer** is the default for new invitations. Viewers can explore the current model, inspect objects and relationships, isolate paths and browse the table and agents. They receive live updates. The server blocks writes, version history and access management, and withholds the list of invitees. Only invite people you trust with the full current model, including notes and agent instructions.
+- Role changes apply immediately to open connections. People who were already editors keep that role on upgrade. If someone loses editing access while offline, their pending changes are discarded when they reconnect. They’ll see a notice about unsent edits.
 - Editors can change the model, save versions and preview shared history. The owner controls invitations, removals, ownership transfers, shared version management and restores. A restore also saves **Before restore**. Transferring ownership makes the former owner an editor. Removing someone closes their active connections. It cannot recall previously downloaded files.
 - The editor shows **Syncing…** until the server commits a batch. A teammate’s change clears the main Undo stack to prevent undoing their edits. The record editor keeps the open draft stable and merges other fields on close. If two changes to one text field conflict, compare the values and choose which to keep. For structural conflicts, save the unsynced work before reopening the shared version.
 - Editing pauses while disconnected. Reconnecting rechecks access and applies pending changes over the latest state. The tab attempts to preserve unacknowledged fields in session storage across reloads, subject to browser limits. Opening a shared link needs the server. Private projects still work offline.

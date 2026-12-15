@@ -1,4 +1,6 @@
 import { chromium, expect } from "@playwright/test";
+import { DatabaseSync } from "node:sqlite";
+import { storage } from "./store.mjs";
 import { checkOAuth } from "./check-oauth.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -130,8 +132,45 @@ async function name(p, index, value) {
 }
 const synced = (p) =>
   p.locator("aside").getByText("Synced", { exact: true }).waitFor();
-let a, b, c;
+let a, b, c, v;
+const viewer = "viewer@example.test";
+const manageViewer = async (action) => {
+  await click(a, "Manage " + viewer);
+  await click(a, action);
+};
+const viewOnly = async () => {
+  await expect(v.getByText("View only", { exact: true })).toBeVisible();
+  await expect(
+    v.getByRole("button", { name: /^(Add object|Share|Save version|Undo)$/ }),
+  ).toHaveCount(0);
+  await expect(
+    v.locator("textarea, input:not([type=search]), [contenteditable=true]"),
+  ).toHaveCount(0);
+};
+function checkMemberUpgrade() {
+  const file = join(data, "legacy.sqlite");
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE editors (project TEXT, email TEXT NOT NULL, joined INTEGER, PRIMARY KEY(project,email));
+    CREATE INDEX byEmail ON editors(email);
+    INSERT INTO editors VALUES('existing','joined@example.test',123),('existing','pending@example.test',NULL);`);
+  db.close();
+  const migrated = storage(file);
+  try {
+    expect(migrated.member("existing", "joined@example.test")).toMatchObject({
+      role: "editor",
+      joined: 123,
+    });
+    expect(migrated.member("existing", "pending@example.test")).toMatchObject({
+      role: "editor",
+      joined: null,
+    });
+    console.log("Existing and pending editor invitations preserved on upgrade");
+  } finally {
+    migrated.close();
+  }
+}
 try {
+  checkMemberUpgrade();
   await start();
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
@@ -160,9 +199,11 @@ try {
   expect(await post(a, "beta/issue", {})).toBe(401);
   await verify(a, owner);
   await click(a, "Start sharing");
-  await a.getByLabel("Invite an editor").waitFor();
+  await a.getByLabel("Invite by email").waitFor();
   expect(a.url()).toBe(url);
-  await a.getByLabel("Invite an editor").fill(editor);
+  await a.getByLabel("Invite by email").fill(editor);
+  await expect(a.getByLabel("Invite role")).toHaveValue("viewer");
+  await a.getByLabel("Invite role").selectOption("editor");
   await click(a, "Invite");
   await a.getByText("Invited", { exact: true }).waitFor();
   expect(await inbox()).toContain(url);
@@ -197,6 +238,127 @@ try {
   expect(await post(b, "create", { id })).toBe(403);
   expect(await post(b, "beta/issue", {})).toBe(403);
   expect(await post(a, "transfer", { id, email: editor })).toBe(403);
+  await expect(a.getByLabel("Invite role")).toHaveValue("viewer");
+  await a.getByLabel("Invite by email").fill(viewer);
+  await click(a, "Invite");
+  const viewerMenu = a.getByRole("button", { name: "Manage " + viewer });
+  await expect(viewerMenu).toHaveText("Viewer");
+  expect(await inbox()).toContain("Invitation to view in Objectify");
+  await manageViewer("Make editor");
+  await expect(viewerMenu).toHaveText("Editor");
+  await manageViewer("Make viewer");
+  await expect(viewerMenu).toHaveText("Viewer");
+  await manageViewer("Resend invite");
+  await expect(viewerMenu).toHaveAttribute("aria-expanded", "false");
+  expect(await post(a, "invite", { id, email: viewer, role: "editor" })).toBe(
+    409,
+  );
+  expect(await post(a, "role", { id, email: viewer, role: "owner" })).toBe(400);
+  expect(await post(b, "role", { id, email: viewer, role: "editor" })).toBe(
+    403,
+  );
+  v = await page();
+  const received = [];
+  v.on("websocket", (socket) =>
+    socket.on("framereceived", (e) =>
+      received.push(JSON.parse(e.payload.toString()).type),
+    ),
+  );
+  await v.goto(url);
+  await verify(v, viewer);
+  await viewOnly();
+  await a.getByText("3 online").waitFor();
+  await v.locator(".react-flow__edge").first().waitFor();
+  await shot(v, "viewer");
+  await click(v, "View File");
+  await v.getByRole("region", { name: "Details" }).waitFor();
+  await shot(v, "viewer-details");
+  await click(v, "Isolate path");
+  await click(v, "Exit isolate path");
+  await click(v, "Close details");
+  await v.setViewportSize({ width: 375, height: 740 });
+  await expect(
+    v.getByRole("button", { name: "View File", exact: true }),
+  ).toBeInViewport({ ratio: 0.8 });
+  await shot(v, "viewer-mobile");
+  await v.setViewportSize({ width: 1350, height: 845 });
+  await tab(v, "Agents");
+  await viewOnly();
+  await tab(v, "Table");
+  await viewOnly();
+  await v.getByRole("searchbox").fill("file");
+  await expect(
+    v.getByRole("button", { name: "File", exact: true }),
+  ).toBeVisible();
+  await v.getByRole("searchbox").clear();
+  await v.keyboard.press("Control+Alt+s");
+  await expect(v.getByRole("dialog")).toHaveCount(0);
+  for (const action of [
+    "invite",
+    "remove",
+    "role",
+    "transfer",
+    "restore",
+    "edit-version",
+    "save-version",
+    "versions",
+    "version",
+  ])
+    expect(await post(v, action, { id, email: viewer, role: "editor" })).toBe(
+      403,
+    );
+  expect(await post(a, "transfer", { id, email: viewer })).toBe(403);
+  // Verify that a direct write over an open read-only socket has no effect.
+  const denied = await v.evaluate(
+    (id) =>
+      new Promise((resolve, reject) => {
+        const socket = new WebSocket(
+          location.origin.replace("http", "ws") + "/live/" + id,
+        );
+        const timeout = setTimeout(
+          () => reject(Error("No reply to read-only write")),
+          3500,
+        );
+        socket.onmessage = (e) => {
+          const frame = JSON.parse(e.data);
+          if (frame.type === "snapshot") {
+            socket.send(
+              JSON.stringify({
+                type: "edit",
+                revision: frame.revision,
+                tx: crypto.randomUUID(),
+                ops: [
+                  {
+                    path: ["title"],
+                    before: frame.model.title,
+                    value: "Forbidden",
+                  },
+                ],
+              }),
+            );
+          } else {
+            clearTimeout(timeout);
+            socket.close();
+            resolve(frame);
+          }
+        };
+      }),
+    id,
+  );
+  expect(denied).toMatchObject({ type: "role", role: "viewer" });
+  expect(received).not.toContain("people");
+  await expect(
+    v.getByRole("heading", { name: "File management" }),
+  ).toBeVisible();
+  await v.getByRole("link", { name: "Projects" }).click();
+  await expect(v.getByRole("article")).toContainText("Shared · Viewer");
+  await click(v, "Open shared File management");
+  await viewOnly();
+  await tab(v, "Table");
+  await a.getByText("3 online").waitFor();
+  console.log(
+    "Viewer invite, pending role changes, private membership, live map, table, agents and write restrictions passed",
+  );
   await shot(a, "share");
   await a.setViewportSize({ width: 375, height: 740 });
   await shot(a, "mobile");
@@ -247,6 +409,9 @@ try {
   await Promise.all([name(a, 0, "Owner change"), name(b, 1, "Editor change")]);
   await expect(names(a).nth(1)).toHaveValue("Editor change");
   await expect(names(b).first()).toHaveValue("Owner change");
+  await expect(
+    v.getByRole("button", { name: "Owner change", exact: true }),
+  ).toBeVisible();
   await synced(a);
   await synced(b);
   expect(frames.length).toBeGreaterThanOrEqual(2);
@@ -376,7 +541,58 @@ try {
   console.log(
     "Offline pause, reconnect, server restart and persisted project passed",
   );
+  await v.reload();
+  await viewOnly();
+  await expect(
+    v.getByRole("button", { name: "While disconnected", exact: true }),
+  ).toBeVisible();
   await click(a, "Share");
+  await manageViewer("Make editor");
+  await synced(v);
+  await name(v, 5, "Promoted editor");
+  await synced(v);
+  await expect(names(a).nth(5)).toHaveValue("Promoted editor");
+  await manageViewer("Make viewer");
+  await viewOnly();
+  await expect(
+    v.getByRole("button", { name: "Promoted editor", exact: true }),
+  ).toBeVisible();
+  expect(await post(v, "save-version", { id })).toBe(403);
+  // If an editor loses access while offline, no buffered change can be
+  // committed on reconnect or after a later promotion.
+  await manageViewer("Make editor");
+  await synced(v);
+  await v.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function () {
+      WebSocket.prototype.send = send;
+      window.delayedViewerEdit = true;
+    };
+  });
+  await name(v, 5, "Unsent change");
+  await v.waitForFunction(() => window.delayedViewerEdit);
+  await v.context().setOffline(true);
+  await v.getByRole("dialog", { name: "Reconnecting…" }).waitFor();
+  await manageViewer("Make viewer");
+  await expect(viewerMenu).toHaveText("Viewer");
+  await v.context().setOffline(false);
+  await viewOnly();
+  await expect(v.getByRole("alert")).toContainText("Unsent edits");
+  await manageViewer("Make editor");
+  await synced(v);
+  await expect(names(v).nth(5)).toHaveValue("Promoted editor");
+  await expect(names(a).nth(5)).toHaveValue("Promoted editor");
+  await manageViewer("Make viewer");
+  await viewOnly();
+  await manageViewer("Remove");
+  await click(a, "Remove access");
+  await expect(v.getByRole("alert")).toContainText("Access removed");
+  expect(await post(v, "access", { id })).toBe(403);
+  await v.reload();
+  await expect(v.getByRole("alert")).toContainText("invited");
+  console.log(
+    "Viewer persistence, live promotion, demotion and revocation passed",
+  );
   await click(a, "Manage " + editor);
   await click(a, "Make owner");
   await click(a, "Transfer ownership");
@@ -400,6 +616,7 @@ try {
     ["owner", a],
     ["editor", b],
     ["guest", c],
+    ["viewer", v],
   ])
     if (p) {
       console.log(

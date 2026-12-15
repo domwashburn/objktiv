@@ -5,11 +5,13 @@ import {
   request,
   SharingError,
   empty,
+  type ProjectRole,
   type People,
   type LiveState,
 } from "./multiplayer";
 type Frame =
   | ({ type: "people" } & People)
+  | { type: "role"; role: ProjectRole }
   | { type: "versions" | "retry" }
   | { type: "conflict"; message: string }
   | {
@@ -17,6 +19,7 @@ type Frame =
       revision: number;
       model: Model;
       email?: string;
+      role?: ProjectRole;
       restored?: boolean;
     }
   | { type: "edit"; revision: number; ops: Change[]; tx: string };
@@ -182,9 +185,14 @@ export class Room {
     this.persist();
   }
   private receive(frame: Frame) {
+    if (frame.type === "role") {
+      if (frame.role === "viewer") this.view(this.acknowledged!);
+      else this.notify({ role: frame.role, discarded: false });
+      return;
+    }
     if (frame.type === "people") {
-      const { owner, editors, online } = frame;
-      this.notify({ owner, editors, online });
+      const { owner, members, online } = frame;
+      this.notify({ owner, members, online });
       return;
     }
     if (frame.type === "versions") {
@@ -222,6 +230,14 @@ export class Room {
       frame.type === "snapshot"
         ? frame.model
         : applyChanges(this.acknowledged!, frame.ops);
+    const role =
+      frame.type === "snapshot" && frame.role ? frame.role : this.state.role;
+    if (role === "viewer") {
+      this.revision = frame.revision;
+      this.delay = 350;
+      this.view(server);
+      return;
+    }
     let pending: Change[] = [];
     if (first) {
       try {
@@ -258,10 +274,13 @@ export class Room {
     }
     this.notify({
       connected: true,
+      role,
       dirty,
       remote: this.state.remote + Number(!own && !first),
       history: this.state.history + Number(frame.type === "snapshot"),
-      project: this.state.project ?? {
+      project: (this.state.role === "viewer"
+        ? undefined
+        : this.state.project) ?? {
         id: this.id,
         revision: this.revision,
         model: this.model!,
@@ -270,8 +289,34 @@ export class Room {
     if (dirty) this.schedule();
     else this.pending.splice(0).forEach((f) => f());
   }
+  // A viewer only follows the accepted document. Drop local write queues on
+  // downgrade, including drafts left in the tab before a disconnected reload.
+  private view(model: Model) {
+    let discarded = this.state.discarded || this.state.dirty;
+    if (this.state.role !== "viewer") {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.tx = undefined;
+      this.recovery = undefined;
+      this.pending = [];
+      try {
+        discarded ||= !!sessionStorage.getItem(this.key);
+        sessionStorage.removeItem(this.key);
+      } catch {}
+    }
+    this.acknowledged = this.model = model;
+    this.notify({
+      ...empty,
+      conflict: undefined,
+      role: "viewer",
+      connected: true,
+      discarded,
+      project: { id: this.id, revision: this.revision, model },
+    });
+  }
   change(from: Model, to: Model) {
-    if (this.state.conflict || !this.model) return;
+    if (this.state.role === "viewer" || this.state.conflict || !this.model)
+      return;
     try {
       this.model =
         from === this.model ? to : applyChanges(this.model, changes(from, to));
@@ -291,6 +336,7 @@ export class Room {
     clearTimeout(this.timer);
     this.timer = undefined;
     if (
+      this.state.role === "viewer" ||
       this.tx ||
       !this.model ||
       !this.acknowledged ||

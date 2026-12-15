@@ -23,9 +23,25 @@ dialog.share.share {
     gap: 12px;
   }
   .body .invite {
-    display: flex;
-    align-items: flex-end;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: end;
+    gap: 9px;
+    input,
+    select,
+    button {
+      height: 40px;
+    }
+    select {
+      min-width: 93px;
+      font-weight: 500;
+    }
+    @media (max-width: 440px) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      label:first-child {
+        grid-column: 1/-1;
+      }
+    }
   }
 }
 dialog.locked header button {
@@ -142,6 +158,11 @@ dialog.locked header button {
     white-space: nowrap;
     flex: 1;
   }
+  .person span small {
+    margin-top: 2px;
+    display: block;
+    font-size: 11px;
+  }
   .person > button,
   .person > small {
     font-size: 12px;
@@ -150,6 +171,8 @@ dialog.locked header button {
   }
   .manage {
     justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 3px;
     padding-top: 6px;
     font-size: 12px;
     button:last-child {

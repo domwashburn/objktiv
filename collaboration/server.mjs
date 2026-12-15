@@ -96,7 +96,19 @@ function present(id) {
       [...room.peers].filter((w) => w.readyState === 1).map((w) => w.email),
     ),
   ];
-  broadcast(id, { type: "people", ...store.members(id), online });
+  const people = store.members(id);
+  const roles = new Map(people.members.map((m) => [m.email, m.role]));
+  roles.set(people.owner, "owner");
+  for (const peer of room.peers) {
+    const role = roles.get(peer.email);
+    if (!role) continue;
+    if (role !== peer.role) {
+      peer.role = role;
+      emit(peer, { type: "role", role });
+    }
+    // Viewing the current model doesn't grant access to the invite list.
+    if (role !== "viewer") emit(peer, { type: "people", ...people, online });
+  }
 }
 function disconnect(test, reason) {
   for (const room of rooms.values())
@@ -135,8 +147,9 @@ async function route(action, body, req, res) {
   if (action === "library")
     return {
       items:
-        sql(`SELECT p.id,p.title,p.owner,p.updated as updatedAt FROM projects p
-    WHERE p.owner=? OR EXISTS(SELECT 1 FROM editors e WHERE e.project=p.id AND e.email=?) ORDER BY p.updated DESC`).all(
+        sql(`SELECT p.id,p.title,p.owner,p.updated as updatedAt, COALESCE(m.role,'owner') AS role
+          FROM projects p LEFT JOIN members m ON m.project=p.id AND m.email=?
+          WHERE p.owner=? OR m.email IS NOT NULL ORDER BY p.updated DESC`).all(
           email,
           email,
         ),
@@ -153,29 +166,61 @@ async function route(action, body, req, res) {
   }
   const ownerOnly = [
     "invite",
+    "role",
     "remove",
     "transfer",
     "restore",
     "edit-version",
   ].includes(action);
   const project = store.access(id, email, ownerOnly);
-  if (action === "access") return { email, owner: project.owner };
-  if (action === "invite") {
-    access.requireCreator(email);
+  if (action === "access")
+    return { email, owner: project.owner, role: project.role };
+  requireThat(
+    project.role !== "viewer",
+    403,
+    "You have view-only access to this model.",
+  );
+  if (action === "invite" || action === "role") {
     const to = address(body.email);
     requireThat(to !== email, 400, "You already own this project.");
+    const role = body.role;
+    requireThat(
+      ["viewer", "editor"].includes(role),
+      400,
+      "Choose Viewer or Editor.",
+    );
+    if (action === "role") {
+      requireThat(
+        sql("UPDATE members SET role=? WHERE project=? AND email=?").run(
+          role,
+          id,
+          to,
+        ).changes,
+        404,
+        "This person no longer has access.",
+      );
+      present(id);
+      return {};
+    }
+    access.requireCreator(email);
+    const prior = store.member(id, to);
+    requireThat(
+      !prior || (!prior.joined && prior.role === role),
+      409,
+      "This person already has access. Change their role under People with access.",
+    );
     account.limit("invite:" + email, 50);
     account.limit("recipient:" + id + to, 5);
     const added = sql(
-      "INSERT OR IGNORE INTO editors(project,email) VALUES(?,?)",
-    ).run(id, to).changes;
+      "INSERT OR IGNORE INTO members(project,email,role) VALUES(?,?,?)",
+    ).run(id, to, role).changes;
     try {
-      await account.invite(to, email, id);
+      await account.invite(to, email, id, role);
     } catch (e) {
       if (added)
         sql(
-          "DELETE FROM editors WHERE project=? AND email=? AND joined IS NULL",
-        ).run(id, to);
+          "DELETE FROM members WHERE project=? AND email=? AND role=? AND joined IS NULL",
+        ).run(id, to, role);
       throw e;
     } finally {
       present(id);
@@ -185,10 +230,10 @@ async function route(action, body, req, res) {
   if (action === "remove") {
     const to = address(body.email);
     requireThat(
-      sql("DELETE FROM editors WHERE project=? AND email=?").run(id, to)
+      sql("DELETE FROM members WHERE project=? AND email=?").run(id, to)
         .changes,
       404,
-      "Editor not found.",
+      "This person no longer has access.",
     );
     disconnect((ws) => ws.id === id && ws.email === to, "Access removed");
     present(id);
@@ -196,10 +241,12 @@ async function route(action, body, req, res) {
   }
   if (action === "transfer") {
     const to = address(body.email);
+    const member = store.member(id, to);
+    requireThat(member?.joined, 400, "The new owner must join first.");
     requireThat(
-      store.editor(id, to)?.joined,
-      400,
-      "The new owner must join first.",
+      member.role === "editor",
+      403,
+      "Make this viewer an editor before transferring ownership.",
     );
     requireThat(
       access.canOwn(to),
@@ -389,28 +436,28 @@ server.on("upgrade", (req, socket, head) => {
     );
     const { email, expires, hash } = account.identify(req);
     requireThat(email, 401);
-    store.access(id, email);
+    const { role } = store.access(id, email);
     sockets.handleUpgrade(req, socket, head, (ws) =>
-      connect(ws, id, email, hash, expires),
+      connect(ws, id, email, hash, expires, role),
     );
   } catch {
     socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
   }
 });
-function connect(ws, id, email, hash, expires) {
-  Object.assign(ws, { id, email, hash, expires, alive: true });
+function connect(ws, id, email, hash, expires, role) {
+  Object.assign(ws, { id, email, hash, expires, role, alive: true });
   ws.on("error", () => ws.terminate());
   ws.on("pong", () => {
     ws.alive = true;
   });
   sql(
-    "UPDATE editors SET joined=? WHERE project=? AND email=? AND joined IS NULL",
+    "UPDATE members SET joined=? WHERE project=? AND email=? AND joined IS NULL",
   ).run(Date.now(), id, email);
   const room = rooms.get(id) ?? { peers: new Set(), doc: store.load(id) };
   rooms.set(id, room);
   room.peers.add(ws);
   const doc = room.doc;
-  emit(ws, { type: "snapshot", email, ...doc });
+  emit(ws, { type: "snapshot", email, role, ...doc });
   present(id);
   ws.on("close", () => {
     room.peers.delete(ws);
@@ -428,7 +475,9 @@ function connect(ws, id, email, hash, expires) {
         start = Date.now();
       }
       if (++count > 60 || binary) return ws.close(1008, "Invalid message");
-      store.access(id, email);
+      const access = store.access(id, email);
+      if (access.role === "viewer")
+        return emit(ws, { type: "role", role: "viewer" });
       const { type, revision, ops, tx } = JSON.parse(raw.toString());
       requireThat(
         type === "edit" &&

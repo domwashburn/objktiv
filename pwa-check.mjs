@@ -12,7 +12,9 @@ const files = new Set(
 // The private offline shell should have no sign-in or multiplayer chunks.
 expect(
   [...files].filter((file) =>
-    /^\/assets\/(Account|Sharing|google-signin|chatgpt-signin)-/.test(file),
+    /^\/assets\/(Account|Sharing|Viewer|google-signin|chatgpt-signin)-/.test(
+      file,
+    ),
   ),
 ).toEqual([]);
 const types = {

@@ -176,18 +176,22 @@ export function auth(store, origin, smtp) {
     signIn,
     limit,
     inbox: () => mailbox.filter((m) => Date.now() - m.at < ttl),
-    invite: (email, owner, id) =>
-      send(
+    invite: (email, owner, id, role) => {
+      const action = role === "viewer" ? "view" : "edit";
+      return send(
         email,
-        "Invitation to edit in Objectify",
+        "Invitation to " + action + " in Objectify",
         owner +
-          " invited you to edit a shared model. Open " +
+          " invited you to " +
+          action +
+          " a private model. Open " +
           origin +
           "/p/" +
           id +
           " and sign in with " +
           email +
           ".",
-      ),
+      );
+    },
   };
 }
