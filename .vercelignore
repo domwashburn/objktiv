@@ -18,6 +18,7 @@
 !components/chatgpt-signin.svg
 !public/
 !public/manifest.webmanifest
+!public/robots.txt
 !public/icons/
 !public/icons/*.png
 !pwa/

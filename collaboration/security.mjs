@@ -10,11 +10,11 @@ export const headers = {
   "Permissions-Policy":
     "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "Cross-Origin-Resource-Policy": "same-origin",
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
 export const hostedHeaders = {
   ...headers,
   "Strict-Transport-Security": "max-age=31536000",
-  "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
 export function protect(res, secure) {
   for (const [key, value] of Object.entries(secure ? hostedHeaders : headers))
@@ -23,7 +23,7 @@ export function protect(res, secure) {
 }
 
 const publicFile =
-  /^(?:manifest\.webmanifest|icons\/(?:objectify-192|objectify-512|maskable-512|apple-touch-icon)\.png)$/;
+  /^(?:robots\.txt|manifest\.webmanifest|icons\/(?:objectify-192|objectify-512|maskable-512|apple-touch-icon)\.png)$/;
 const compiled =
   /^(?:index\.html|sw\.js|assets\/[\w-][\w.-]*-[a-zA-Z0-9_-]{8}\.(?:js|css|svg|png|wasm|woff2))$/;
 export const appRoute =

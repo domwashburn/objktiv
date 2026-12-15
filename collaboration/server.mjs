@@ -27,6 +27,7 @@ const directory = resolve(process.env.OBJECTIFY_DATA || ".objectify-live");
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 const files = siteFiles(root);
 const types = {
+  ".txt": "text/plain; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".css": "text/css",
   ".js": "text/javascript",

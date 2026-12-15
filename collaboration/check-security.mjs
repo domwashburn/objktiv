@@ -23,6 +23,16 @@ for (const name of Object.keys(process.env))
 const { default: unconfigured } = await import("../api/server.mjs");
 const site = siteFiles("dist-live");
 assert(site.has("/index.html") && site.has("/sw.js"));
+assert(site.has("/robots.txt"));
+assert.equal(
+  (await readFile("dist-live/robots.txt", "utf8")).trim(),
+  "User-agent: *\nDisallow: /",
+);
+assert.match(
+  await readFile("dist-live/index.html", "utf8"),
+  /<meta name="robots" content="noindex, nofollow, noarchive"/,
+);
+assert.match(hostedHeaders["X-Robots-Tag"], /\bnoindex\b/);
 const config = JSON.parse(await readFile("vercel.json", "utf8"));
 const deployed = Object.fromEntries(
   config.headers
