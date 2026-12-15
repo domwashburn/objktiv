@@ -7,7 +7,7 @@ export class ProjectConflict extends Error {}
 export class UpgradeBlocked extends Error {}
 
 // Keep the library cheap to read even when the models contain large images.
-function summarize(ref: ProjectRef, model: Model) {
+export function summarize(ref: ProjectRef, model: Model, checkpointAt = 0) {
   const palette = new Map(
     model.tables?.sections?.map((s) => [s.name, s.color]),
   );
@@ -40,6 +40,7 @@ function summarize(ref: ProjectRef, model: Model) {
     revision: ref.revision,
     title: model.title,
     updatedAt: Date.now(),
+    checkpointAt,
     count: model.objects.length,
     nodes,
     edges,
@@ -48,12 +49,32 @@ function summarize(ref: ProjectRef, model: Model) {
 }
 export type ProjectInfo = ReturnType<typeof summarize>;
 
+export type Version = {
+  id: string;
+  projectId: string;
+  revision: number;
+  createdAt: number;
+  kind: "named" | "automatic" | "restore";
+  name: string;
+  note: string;
+};
+export const automaticLimit = 10;
+export const checkpointMinutes = 30;
+
 let database: Promise<IDBDatabase> | undefined;
 function openDatabase() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("objectify", 2);
+    const request = indexedDB.open("objectify", 3);
     request.onupgradeneeded = (event) => {
       const db = request.result;
+      // Keep large version bodies out of both lists. A v2 library already
+      // has projects, models and settings. Its contents need no rewriting.
+      db.createObjectStore("versions", { keyPath: "id" }).createIndex(
+        "byProject",
+        "projectId",
+      );
+      db.createObjectStore("versionModels");
+      if (event.oldVersion >= 2) return;
       const projects = db.createObjectStore("projects", { keyPath: "id" });
       const settings = db.createObjectStore("settings");
       if (!event.oldVersion) {
@@ -97,15 +118,22 @@ async function transaction<T>(
     projects: IDBObjectStore,
     models: IDBObjectStore,
     settings: IDBObjectStore,
+    versions: IDBObjectStore,
+    bodies: IDBObjectStore,
   ) => Promise<T>,
 ) {
   const db = await (database ??= openDatabase());
-  const tx = db.transaction(["projects", "models", "settings"], mode);
+  const tx = db.transaction(
+    ["projects", "models", "settings", "versions", "versionModels"],
+    mode,
+  );
   return new Promise<T>((resolve, reject) => {
     const pending = run(
       tx.objectStore("projects"),
       tx.objectStore("models"),
       tx.objectStore("settings"),
+      tx.objectStore("versions"),
+      tx.objectStore("versionModels"),
     );
     pending
       .then(() => {
@@ -132,6 +160,10 @@ export function listProjects(): Promise<ProjectInfo[]> {
   return transaction("readonly", async (projects) =>
     (await result(projects.getAll())).sort(recentFirst),
   );
+}
+
+export function projectInfo(id: string): Promise<ProjectInfo | undefined> {
+  return transaction("readonly", async (projects) => result(projects.get(id)));
 }
 
 export function prepare(model: Model) {
@@ -235,23 +267,206 @@ export function exportModel(id: string) {
 async function checkRevision(projects: IDBObjectStore, ref: ProjectRef) {
   const info: ProjectInfo | undefined = await result(projects.get(ref.id));
   if ((info?.revision ?? 0) !== ref.revision) throw new ProjectConflict();
+  return info;
 }
 
-export async function saveProject(ref: ProjectRef, model: Model) {
+async function versionsFor(store: IDBObjectStore, projectId: string) {
+  const rows: Version[] = await result(
+    store.index("byProject").getAll(projectId),
+  );
+  return rows.sort(
+    (a, b) => b.createdAt - a.createdAt || b.revision - a.revision,
+  );
+}
+
+export function listVersions(projectId: string) {
+  return transaction("readonly", async (_p, _m, _s, versions) =>
+    versionsFor(versions, projectId),
+  );
+}
+
+function addVersion(
+  versions: IDBObjectStore,
+  bodies: IDBObjectStore,
+  ref: ProjectRef,
+  model: Model,
+  kind: Version["kind"],
+  name: string,
+  note = "",
+  createdAt = Date.now(),
+) {
+  const entry: Version = {
+    id: uid(),
+    projectId: ref.id,
+    revision: ref.revision,
+    createdAt,
+    kind,
+    name,
+    note,
+  };
+  versions.add(entry);
+  bodies.add(model, entry.id);
+  return entry;
+}
+
+export function saveVersion(
+  ref: ProjectRef,
+  model: Model,
+  name: string,
+  note: string,
+) {
+  return transaction(
+    "readwrite",
+    async (projects, _m, _s, versions, bodies) => {
+      const info = await checkRevision(projects, ref);
+      if (!info) throw new ProjectConflict();
+      const saved = addVersion(
+        versions,
+        bodies,
+        ref,
+        model,
+        "named",
+        name,
+        note,
+      );
+      projects.put({ ...info, checkpointAt: saved.createdAt });
+      return saved;
+    },
+  );
+}
+
+async function checkVersion(versions: IDBObjectStore, entry: Version) {
+  const saved: Version | undefined = await result(versions.get(entry.id));
+  if (
+    !saved ||
+    saved.projectId !== entry.projectId ||
+    saved.name !== entry.name ||
+    saved.note !== entry.note ||
+    saved.kind !== entry.kind
+  )
+    throw new ProjectConflict();
+}
+
+export function versionModel(entry: Version) {
+  return transaction("readonly", async (_p, _m, _s, versions, bodies) => {
+    await checkVersion(versions, entry);
+    return prepare(await result(bodies.get(entry.id)));
+  });
+}
+
+export function editVersion(
+  entry: Version,
+  details?: Pick<Version, "name" | "note">,
+) {
+  return transaction("readwrite", async (_p, _m, _s, versions, bodies) => {
+    await checkVersion(versions, entry);
+    if (details) versions.put({ ...entry, ...details, kind: "named" });
+    else {
+      versions.delete(entry.id);
+      bodies.delete(entry.id);
+    }
+  });
+}
+
+async function writeProject(ref: ProjectRef, model: Model, automatic: boolean) {
   const next = { id: ref.id, revision: ref.revision + 1 };
-  await transaction("readwrite", async (projects, models, settings) => {
-    if (!ref.revision) {
-      projects.add(summarize(next, model));
-      models.add(model, ref.id);
-      settings.put(ref.id, "active");
+  let savingSnapshot = false;
+  await transaction(
+    "readwrite",
+    async (projects, models, settings, versions, bodies) => {
+      if (!ref.revision) {
+        await checkRevision(projects, ref);
+        projects.add(summarize(next, model));
+        models.add(model, ref.id);
+        settings.put(ref.id, "active");
+        return;
+      }
+      const info = (await checkRevision(projects, ref))!;
+      let checkpointAt = info.checkpointAt ?? 0;
+      // Preserve the state before the first edit in a new interval. No timer
+      // runs on idle tabs and no full model is read on ordinary autosaves.
+      if (
+        automatic &&
+        Date.now() - checkpointAt >= checkpointMinutes * 60_000
+      ) {
+        const previous = await result(models.get(ref.id));
+        const old = (await versionsFor(versions, ref.id)).filter(
+          (v) => v.kind === "automatic",
+        );
+        for (const v of old.slice(automaticLimit - 1)) {
+          versions.delete(v.id);
+          bodies.delete(v.id);
+        }
+        savingSnapshot = true;
+        addVersion(
+          versions,
+          bodies,
+          ref,
+          previous,
+          "automatic",
+          "Autosave",
+          "",
+          info.updatedAt,
+        );
+        checkpointAt = Date.now();
+      }
+      models.put(model, ref.id);
+      projects.put(summarize(next, model, checkpointAt));
+    },
+  ).catch(async (error) => {
+    // A large automatic snapshot must never crowd out the actual edit.
+    if (
+      savingSnapshot &&
+      error instanceof DOMException &&
+      error.name === "QuotaExceededError"
+    ) {
+      await writeProject(ref, model, false);
       return;
     }
-    await checkRevision(projects, ref);
-    projects.put(summarize(next, model));
-    models.put(model, ref.id);
+    throw error;
   });
   if (!ref.revision) remember(ref.id);
   return next;
+}
+
+export function saveProject(ref: ProjectRef, model: Model) {
+  return writeProject(ref, model, true);
+}
+
+// A restore only advances the current project. Its safety copy and the new
+// revision commit together, including when IndexedDB runs out of space.
+export async function restoreSnapshot(
+  ref: ProjectRef,
+  model: Model,
+  source?: Version,
+) {
+  const next = { id: ref.id, revision: ref.revision + 1 };
+  await transaction(
+    "readwrite",
+    async (projects, models, settings, versions, bodies) => {
+      const info = await checkRevision(projects, ref);
+      if (!info) throw new ProjectConflict();
+      if (source) {
+        if (source.projectId !== ref.id) throw new ProjectConflict();
+        await checkVersion(versions, source);
+      }
+      const previous = await result(models.get(ref.id));
+      addVersion(
+        versions,
+        bodies,
+        ref,
+        previous,
+        "restore",
+        "Before restore",
+        info.title,
+      );
+      models.put(model, ref.id);
+      projects.put(summarize(next, model, Date.now()));
+      settings.put(ref.id, "active");
+    },
+  );
+  remember(ref.id);
+  return { ...next, model };
 }
 
 export function editProject(
@@ -260,28 +475,35 @@ export function editProject(
   duplicate: boolean,
 ) {
   return transaction("readwrite", async (projects, models) => {
-    await checkRevision(projects, ref);
+    const info = await checkRevision(projects, ref);
     const model: Model = await result(models.get(ref.id));
     model.title = title;
     const next = duplicate
       ? { id: uid(), revision: 1 }
       : { id: ref.id, revision: ref.revision + 1 };
-    projects.put(summarize(next, model));
+    projects.put(summarize(next, model, duplicate ? 0 : info?.checkpointAt));
     models.put(model, next.id);
   });
 }
 
 export async function deleteProject(ref: ProjectRef) {
-  await transaction("readwrite", async (projects, models, settings) => {
-    await checkRevision(projects, ref);
-    projects.delete(ref.id);
-    models.delete(ref.id);
-    if ((await result(settings.get("active"))) === ref.id) {
-      const next = (await result(projects.getAll())).sort(recentFirst)[0];
-      if (next) settings.put(next.id, "active");
-      else settings.delete("active");
-    }
-  });
+  await transaction(
+    "readwrite",
+    async (projects, models, settings, versions, bodies) => {
+      await checkRevision(projects, ref);
+      for (const v of await versionsFor(versions, ref.id)) {
+        versions.delete(v.id);
+        bodies.delete(v.id);
+      }
+      projects.delete(ref.id);
+      models.delete(ref.id);
+      if ((await result(settings.get("active"))) === ref.id) {
+        const next = (await result(projects.getAll())).sort(recentFirst)[0];
+        if (next) settings.put(next.id, "active");
+        else settings.delete("active");
+      }
+    },
+  );
   try {
     localStorage.removeItem("objectify.viewport." + ref.id);
   } catch {

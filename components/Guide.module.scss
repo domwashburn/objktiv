@@ -1,5 +1,24 @@
 @use "tokens" as *;
 dialog.guide {
+  &[data-project-drop] .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    button:nth-child(even) {
+      justify-self: end;
+    }
+    button:nth-of-type(n + 3) {
+      color: $accent;
+    }
+    @media (max-width: 370px) {
+      gap: 4px;
+      button {
+        font-size: 12px;
+        gap: 4px;
+        padding-inline: 3px;
+      }
+    }
+  }
   width: min(570px, 96vw);
   max-height: 94dvh;
   padding: 0;

@@ -198,10 +198,12 @@ dialog.library {
     border-radius: 10px;
     background: white;
     border: 1px solid $line;
-    padding: 5px;
+    max-height: 174px;
+    overflow-y: auto;
+    padding: 4px;
     box-shadow: $shadow;
     button {
-      padding: 9px;
+      padding: 7px;
       width: 145px;
       font-weight: 480;
     }
@@ -274,11 +276,24 @@ dialog.library {
     .actions {
       order: 1;
       width: 100%;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .actions button {
       flex: 1;
       justify-content: center;
-      padding-inline: 8px;
+      padding-inline: 6px;
+      font-size: 12px;
+    }
+    .actions button:not(.new) svg {
+      display: none;
+    }
+    .menu {
+      bottom: 42px;
+      max-height: 160px;
+    }
+    .menu button {
+      padding-block: 6px;
     }
     .toolbar {
       padding-top: 14px;

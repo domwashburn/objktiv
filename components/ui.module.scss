@@ -3,6 +3,22 @@
   box-sizing: border-box;
 }
 .app {
+  &[data-file-hover]::after,
+  dialog[data-file-hover]::after {
+    content: "Drop an .ooux file to preview";
+    position: fixed;
+    inset: 12px;
+    z-index: 100;
+    border: 2px dashed $accent;
+    border-radius: 14px;
+    background: #f5f3ffef;
+    color: $accent;
+    display: grid;
+    place-items: center;
+    font-weight: 640;
+    font-size: 18px;
+    pointer-events: none;
+  }
   font:
     14px "Inter Variable",
     sans-serif;
@@ -435,7 +451,10 @@
   left: 150px;
   padding: 6px;
   min-width: 218px;
-  max-height: min(395px, calc(100dvh - 70px));
+  hr {
+    margin: 5px 0;
+  }
+  max-height: min(540px, calc(100dvh - 70px));
   overflow: auto;
   font-size: 13px;
   button,

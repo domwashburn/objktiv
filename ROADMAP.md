@@ -10,7 +10,9 @@ A designer can start a model in the browser without signing in, install the same
 | A shared project such as `https://app.ooux.design/p/<project-id>` | One live model. The browser, installed app and VS Code all open the same project ID.           |
 | A file such as `Checkout.ooux`                                    | A portable snapshot. Preview it before choosing to restore it or start an independent project. |
 
-**Available today** — The browser library saves private projects in IndexedDB. It supports previews, search, automatic saves, recovery, checks for conflicting edits across tabs, and CSV import and export. The production build adds optional installation and offline access. Portable files and collaboration are planned.
+**Live** — The browser library saves private projects in IndexedDB. It supports previews, search, automatic saves, version history, recovery, checks for conflicting edits across tabs, portable `.ooux` files and CSV import and export. The production build adds optional installation and offline access.
+
+**Next** — Phase 2.5 explores exports for design reviews and handoff. Shared models and VS Code follow in phases 3 and 4.
 
 ## 1. Launch the web app and make installation optional
 
@@ -23,20 +25,39 @@ A designer can start a model in the browser without signing in, install the same
 
 **Release check** — Create a private project, install Objectify, close all windows, disconnect, reopen and edit it. Reconnect and update the app. Verify the edit survives and the library contains one project. Test Safari's separate-library flow independently.
 
-## 2. Add portable `.ooux` files
+## 2. Portable `.ooux` files and version history
 
-Use **OOUX project** as the file type and `.ooux` as its extension. Keep CSV for spreadsheet exchange and migration from earlier versions.
+**Status** — Live at [app.ooux.design](https://app.ooux.design/) since December 14, 2026. Verified the upgrade in Chromium with a project created on the previous release. A separate offline check covered saving a named version, reloading, exporting, restoring and reopening an `.ooux` file without a duplicate. See [Save and restore versions](README.md#save-and-restore-versions) for the workflow.
 
-- **Export .ooux** downloads a versioned JSON snapshot containing the export date, full model, stable record IDs, relationships, sections, canvas layout, tables, agent definitions, model permissions and embedded images. A shared project can include its live URL. Exclude sign-in details and sharing access.
-- **Open .ooux** accepts a file picker or drag and drop. Validate the format and version before writing anything. Preview the title, contents and export date. Opening a file alone leaves the library untouched.
-- **Restore** asks for confirmation before replacing a private project. **Save as new project** assigns a fresh project ID. For a shared model, offer **Open live project** when its link is available. A snapshot can never silently replace the live model.
+- Keep one current project in the library. Save a named version with a description, inspect an earlier map and its objects, or export that version without changing the current project. Keep the ten most recent automatic versions, at least 30 minutes apart during edits. Naming a version keeps it out of automatic cleanup.
+- Restore into the same project after confirmation. Save the prior model as **Before restore** in the same transaction. The project and its history stay local to the browser profile and site.
+- **Export .ooux** writes a single versioned JSON snapshot with its export date, project and record IDs, relationships, sections, layout, tables, agents, model permissions and embedded images. It excludes local history and account access.
+- **Open .ooux** or drop a file to validate and preview it before writing. Match by project ID. Offer to open the existing project, restore the snapshot or **Save as new project** with a new ID. On a new device, opening the file preserves its ID.
 
-**Release check** — Export `Checkout.ooux`, restore it in a clean browser profile and compare the records, layout and images. Reopening the same file should create no duplicate. Damaged or unsupported files leave saved work intact.
+**Release check** — Upgrade a populated library, save a version offline, reload, restore and recover via **Before restore**. Open the same export twice in a clean profile and verify one library entry with matching layout, images and data. A damaged file, stale tab or failed restore must leave the saved model intact.
+
+## 2.5. Explore exports before multiplayer
+
+Start every export from the current model or a selected version. Freeze that state for preview and download. Keep processing on the device and leave the project and history untouched. Use the same sample model to compare these options.
+
+| Format             | Who uses it and why                                   | What to include                                                                                                       | Status        |
+| ------------------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `.ooux`            | Designer moving or backing up a project               | One complete, reopenable model with stable IDs                                                                        | Live          |
+| CSV                | Analyst importing records into another tool           | Existing model, object and relationship rows                                                                          | Live          |
+| SVG / PNG          | Designer placing a diagram into a deck or design file | Whole map, section or selected path. Vector labels for zooming and a high-resolution PNG for pasting                  | Explore first |
+| PDF                | Stakeholder reviewing without Objectify               | Overview followed by readable section maps and an object reference with definitions, attributes, actions and links    | Explore first |
+| Excel `.xlsx`      | Team checking requirements and gaps                   | Filterable sheets for objects, attributes, relationships, actions and permissions joined by stable IDs                | Explore next  |
+| PowerPoint `.pptx` | Designer facilitating an editable walkthrough         | An overview, a path such as Workspace → Folder → File and one object detail per slide, with editable titles and notes | Explore next  |
+
+**Proposed first build** — Use the same diagram drawing for SVG, PNG and PDF. Start with a diagram export, then add page layout for PDF. Preview the scope, version, export date and page count. Let the designer exclude images, private notes and agent instructions from review material. Keep full project backups intact.
+
+**Decision check** — Ask a designer to paste a selected path into a deck and a reviewer to follow the same path in the PDF. Try a large model and long labels. Check that connectors, labels and section boundaries remain legible, nothing gets clipped at a page break, and excluded details stay out of the file. Prioritize slides if teams need to edit the story, or Excel if they need to filter and reconcile records.
 
 ## 3. Share one live model by invitation
 
 - On **Share**, explain that the service will store the model so coworkers can reopen it after everyone closes the app. Verify the owner's email with a one-time code. Private projects stay on-device until the owner chooses to share.
 - After the service confirms the initial save, switch the existing library entry to the live project. If sharing fails, keep the private project intact. Retrying must reuse the same project ID.
+- Link shared exports back to the live project when available. Opening a snapshot must never replace a shared model silently. Keep all sharing credentials out of exports.
 - Invite specific email addresses. Verify each invitee with a one-time code and check membership on the server. A link alone grants no access. Keep collaboration access separate from the roles being designed inside a model.
 - Use WebSockets for live edits and presence. Persist accepted changes on the server. Keep a local cache for recovery. Start with read-only access while disconnected and preserve any unacknowledged edits for reconciliation on reconnect.
 

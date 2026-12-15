@@ -8,14 +8,14 @@ See the [Objectify roadmap](ROADMAP.md) for release milestones, `.ooux` project 
 
 Use `https://app.ooux.design` for the installed app and everyday work. Objectify is hosted on here.now. Namecheap manages DNS for `ooux.design`. The only DNS entry for the editor is a CNAME with host `app` and value `fallback.here.now`. After [here.now verifies the hostname](https://here.now/docs#custom-domains), the Objectify site belongs at the root of that subdomain. Keep the apex and `www` separate.
 
-Each browser profile keeps a separate project library for each site address. Projects saved on localhost or a preview site won't appear automatically at `app.ooux.design`. To move a project, export it as CSV at the original address, import it once at the production address and verify it there. Continue editing in the production library. The original and the import do not sync.
+Each browser profile keeps a separate project library for each site address. Projects saved on localhost or a preview site won't appear automatically at `app.ooux.design`. To move a project between builds that support project files, choose **Export .ooux** at the original address, then **Open .ooux** at the destination. Check the preview and open the project there. For older builds, use CSV. Continue editing in one library. Separate libraries do not sync.
 
 ## Install Objectify and work offline
 
 Open the production build online once. From **Projects** or the model-name menu, choose **Install Objectify** for installation options. You can also search for it in the command palette. Installation is optional. Wait for **Ready offline** before disconnecting, even if you already have an app icon.
 
 - **Chrome and Edge** offer an install prompt on supported devices. Use the same browser profile and site address to keep the same local library.
-- **Safari on Mac** uses **File → Add to Dock**. On iPhone or iPad, use **Share → Add to Home Screen**. [The installed app has separate storage](https://webkit.org/blog/14445/). Export your project before moving it, launch the app online and choose **Import CSV** on the welcome screen. Wait for **Ready offline** in the new app.
+- **Safari on Mac** uses **File → Add to Dock**. On iPhone or iPad, use **Share → Add to Home Screen**. [The installed app has separate storage](https://webkit.org/blog/14445/). Choose **Export .ooux** before moving a project, launch the app online and choose **Open .ooux** on the welcome screen. Wait for **Ready offline** in the new app.
 - **Offline setup failed** means the editor download was incomplete. Check your connection and available storage, then choose **Retry offline setup**. The app cache contains static resources. Project data stays in IndexedDB.
 - **Update ready** means the next version has downloaded. Finish any open drafts and wait for **Saved locally**. Close all Objectify tabs and windows, then reopen the app. It never forces a reload during an edit.
 
@@ -163,11 +163,28 @@ Click the **Objectify** logo, choose **Project library** in the model-name menu,
 
 Objectify brings your previously saved model into the library automatically. Each new model, sample or CSV import gets its own project. Edits save to the open project. Reloading a tab returns to its project and a new tab opens the last project you chose. Objectify remembers each diagram's pan and zoom on this device. Switching projects resets filters, selection and Undo history.
 
-Wait for **Saved locally** before closing the tab. If saving fails, keep the tab open, export a CSV, check your browser storage, and retry. If another tab has changed or deleted the project, Objectify stops the older tab from overwriting it. Export unsaved edits before choosing **Reload** to discard them.
+Wait for **Saved locally** before closing the tab. If saving fails, keep the tab open, use **Export .ooux** to save your edits, check your browser storage and retry. If another tab has changed or deleted the project, Objectify stops the older tab from overwriting it. Export unsaved edits before choosing **Reload** to discard them.
 
-The library lives in IndexedDB for this browser profile and site. There is no account or cloud backup. Clearing site data, losing the profile or leaving private browsing can remove projects. Keep a separate backup of important work with **Export CSV**. A CSV is a snapshot, and importing it creates an independent project.
+The library and version history live in IndexedDB for this site and browser profile. Clearing site data, losing the profile or leaving private browsing can remove both. There is no account or cloud backup. Keep an **.ooux** file outside the browser for important work.
 
-The export includes a model row with agent definitions, triggers, delegation, roles, access levels, permissions and custom columns, object rows with coordinates and embedded images, and link rows. Treat it as private data. You can also import a flat object CSV with a name column and optional definition, actions, views, access and section columns. The bundled example.csv uses a separate parent shorthand for initial setup.
+### Save and restore versions
+
+- Open the model-name menu and choose **Save version** (⌘ + Option + S or Ctrl + Alt + S). Give it a name and an optional description. It stays in the same project.
+- Choose **Version history** and select a version to preview its map. Click an object to inspect its details. You can download that version as `.ooux` or CSV without restoring it.
+- Choose **Restore…** and confirm to make the selected model current. Objectify first saves your current work as **Before restore**. To undo the restore, return to that entry. **Save as new project** starts an independent project instead.
+- As you edit, Objectify keeps up to ten automatic versions per project, at least 30 minutes apart. Each captures the previous saved state. Name an automatic version to keep it. Named versions and **Before restore** entries stay until you delete them or the project. If storage runs low, saving your edits takes priority over automatic versions.
+
+### Transfer and back up a project
+
+**Export .ooux** saves one complete model, including its project ID, layout, images, tables, agents and model permissions. The file leaves version history in the original library. Choose **Open .ooux** or drop a file into the editor to validate it and see a preview. Canceling leaves the library unchanged.
+
+If the ID is new to this library, choose **Open project**. If it already exists, you can open the local project, confirm a restore with a **Before restore** entry, or explicitly save a new project. Opening the same file twice never adds a copy automatically.
+
+### Exchange CSV data
+
+Use **Export CSV** for spreadsheet exchange. Importing a CSV creates an independent project. Both CSV and `.ooux` can contain private data, including images and agent instructions.
+
+The CSV includes a model row with agent definitions, triggers, delegation, roles, access levels, permissions and custom columns, object rows with coordinates and embedded images, and link rows. You can also import a flat object CSV with a name column and optional definition, actions, views, access and section columns. The bundled example.csv uses a separate parent shorthand for initial setup.
 
 DuckDB-Wasm maintains in-memory objects, sections and relationships tables for queries. Access fields describe your design and do not enforce permissions.
 
@@ -177,7 +194,7 @@ Use **+** beside Sections to create a frame. Drag its title bar to move its memb
 
 Frames adjust as you open or close card sections and drag cards. A card can hang over an edge and stay in the group. Move its center into another section to transfer it, or pull it into empty space until less than a quarter of the card overlaps its original frame. A label previews the destination before you drop. Drag any frame edge or corner to reserve more space or change membership by moving the boundary across a card’s center.
 
-Below 55% zoom the map simplifies cards to titles and hides link labels. Section headings scale independently of the cards. Zoom changes presentation only. Frame geometry persists in browser storage and CSV. Arrange top down rebuilds the frames around their members.
+Below 55% zoom the map simplifies cards to titles and hides link labels. Section headings scale independently of the cards. Zoom changes presentation only. Frame geometry persists in browser storage, `.ooux` and CSV. Arrange top down rebuilds the frames around their members.
 
 ## Editing and routing
 

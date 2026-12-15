@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { appleInstall, install, retryOffline } from "../offline";
 import type { Context } from "../main";
-import { download } from "../model";
 import { Dialog } from "./Workspace";
 import s from "./AppAccess.module.scss";
 
@@ -77,7 +76,7 @@ export function AppAccess({ c }: { c: Context }) {
       {cache === "ready" && (
         <p>
           Your editor and search are available offline. Projects stay in local
-          storage. Export a CSV to keep a backup.
+          storage. Export .ooux to keep a backup.
         </p>
       )}
       {cache === "preparing" && (
@@ -109,8 +108,8 @@ export function AppAccess({ c }: { c: Context }) {
         <>
           <p className={s.note}>
             <b>The installed app has a separate library.</b> To move a project,
-            export a CSV here. Choose <b>Import CSV</b> when the app first
-            opens, then keep editing there. The two versions won’t sync.
+            export an .ooux file here. Choose <b>Open .ooux</b> when the app
+            first opens, then keep editing there. The two versions won’t sync.
           </p>
           <p>
             {appleInstall === "mac" ? (
@@ -125,9 +124,9 @@ export function AppAccess({ c }: { c: Context }) {
             )}
           </p>
           {hasProject && (
-            <button className={s.export} onClick={() => download(c.m)}>
+            <button className={s.export} onClick={c.downloadProject}>
               <Download />
-              <span>Export {c.m.title} as CSV</span>
+              <span>Export {c.m.title} as .ooux</span>
             </button>
           )}
         </>

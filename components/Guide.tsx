@@ -6,13 +6,13 @@ import {
   Plus,
   ListPlus,
   ShoppingBag,
-  Upload,
   Folder,
   FileText,
   Trash2,
 } from "lucide-react";
 import { presets } from "../access";
-import { readCSV, type Model } from "../model";
+import { type Model } from "../model";
+import { ProjectFiles } from "./ProjectFiles";
 import { appleInstall, useAvailability } from "../offline";
 import {
   templates,
@@ -55,6 +55,7 @@ export function Guide({
   create,
   blank,
   importModel,
+  previewFile,
 }: {
   mode: GuideMode;
   model: Model;
@@ -62,11 +63,11 @@ export function Guide({
   create: (model: Model, sections: string[]) => void;
   blank: () => void;
   importModel: (model: Model) => void;
+  previewFile: (file: File) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [step, go] = useState(0);
-  const file = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState("");
   const { installed } = useAvailability();
   const [hidden, hide] = useState(hiddenGuide);
@@ -213,6 +214,7 @@ export function Guide({
     <dialog
       className={s.guide}
       ref={dialog}
+      data-project-drop={mode === "welcome" && !step ? "" : undefined}
       aria-labelledby="guide-heading"
       onCancel={dismiss}
     >
@@ -297,41 +299,15 @@ export function Guide({
               {mode === "welcome" && appleInstall && installed && (
                 <p className={s.summary}>
                   This app uses its own library. To move an existing project,
-                  export it in Safari and import the CSV here. Continue editing
-                  in one place.
+                  export it in Safari and open the .ooux file here. Continue
+                  editing in one place.
                 </p>
               )}
               <div className={s.actions}>
                 {mode === "welcome" && (
-                  <>
-                    <button type="button" onClick={dismiss}>
-                      Explore sample map
-                    </button>
-                    <button type="button" onClick={() => file.current?.click()}>
-                      <Upload /> Import CSV
-                    </button>
-                    <input
-                      ref={file}
-                      type="file"
-                      hidden
-                      accept=".csv"
-                      onChange={async (e) => {
-                        const csv = e.target.files?.[0];
-                        e.target.value = "";
-                        if (!csv) return;
-                        try {
-                          const model = readCSV(await csv.text());
-                          if (!dialog.current?.open) return;
-                          importModel(model);
-                          remember();
-                        } catch {
-                          setImportError(
-                            "Check your CSV. Each object needs a name column.",
-                          );
-                        }
-                      }}
-                    />
-                  </>
+                  <button type="button" onClick={dismiss}>
+                    Explore sample map
+                  </button>
                 )}
                 <button
                   type="button"
@@ -346,6 +322,16 @@ export function Guide({
                   {append ? "Cancel" : "Skip and start blank"}
                   <ArrowRight />
                 </button>
+                {mode === "welcome" && (
+                  <ProjectFiles
+                    preview={previewFile}
+                    create={(model) => {
+                      remember();
+                      importModel(model);
+                    }}
+                    error={setImportError}
+                  />
+                )}
               </div>
             </>
           )}

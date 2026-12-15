@@ -4,11 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node library-check.mjs && node guide-check.mjs && node verify.mjs && node canvas-check.mjs && node editing-check.mjs && node table-check.mjs && node workflow-check.mjs && node access-check.mjs && node action-check.mjs && node scope-check.mjs && node record-check.mjs && node card-check.mjs && node structure-check.mjs && node rail-check.mjs && node frame-check.mjs && node path-check.mjs && node agent-check.mjs",
-    "dev": "vite",
-    "preview": "vite preview",
+    "test": "node library-check.mjs && node snapshot-check.mjs && node guide-check.mjs && node verify.mjs && node canvas-check.mjs && node editing-check.mjs && node table-check.mjs && node workflow-check.mjs && node access-check.mjs && node action-check.mjs && node scope-check.mjs && node record-check.mjs && node card-check.mjs && node structure-check.mjs && node rail-check.mjs && node frame-check.mjs && node path-check.mjs && node agent-check.mjs",
+    "dev": "vite --configLoader native",
+    "preview": "vite preview --configLoader native",
     "test:pwa": "npm run build && node pwa-check.mjs",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build --configLoader native"
   },
   "keywords": [],
   "author": "",
@@ -32,6 +32,7 @@
     "react-router-dom": "^7.18.7",
     "sass": "^1.109.0",
     "typescript": "5.9",
+    "valibot": "^1.6.0",
     "vite": "^6.4.6"
   },
   "devDependencies": {

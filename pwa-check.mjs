@@ -192,9 +192,32 @@ try {
     "Offline launch, local edits, diagram, tables, agents and search passed",
   );
 
+  await click("Close projects");
+  await click("File management");
+  await click("Save version");
+  await p.getByLabel("Version name").fill("Offline review");
+  await click("Save version");
+  await p.getByRole("button", { name: "View history" }).waitFor();
+  await p.reload();
+  await saved();
+  await click("File management");
+  await click("Version history");
+  await activate(p.getByRole("button", { name: /Offline review/ }));
+  await p.getByRole("button", { name: "Restore…" }).waitFor();
+  const snapshot = p.waitForEvent("download");
+  await click("Export .ooux");
+  const file = JSON.parse(
+    await readFile(await (await snapshot).path(), "utf8"),
+  );
+  expect(file.projectId).toBe(project);
+  expect(file.model).toEqual(
+    JSON.parse(JSON.stringify(await readActiveModel(p))),
+  );
+  await click("Close dialog");
+  console.log("Offline named version, reload and .ooux export passed");
+
   disconnected = false;
   await ctx.setOffline(false);
-  await click("Close projects");
   const second = await ctx.newPage();
   await second.goto(url + "/table");
   await second.locator("td input").first().waitFor();
@@ -246,7 +269,7 @@ try {
   await ctx.close();
 
   // A separate installation starts with an empty library. Transfer the
-  // original through the same CSV entry point as a Safari Dock app.
+  // original through the legacy CSV entry point on the welcome screen.
   broken = true;
   separate = await launch({
     viewport: { width: 375, height: 667 },

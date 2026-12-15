@@ -6,6 +6,9 @@ import {
   CornerDownLeft,
   Focus,
   FolderOpen,
+  FileDown,
+  BookmarkPlus,
+  History,
   GraduationCap,
   Keyboard,
   Layers,
@@ -155,6 +158,25 @@ function entries(
       "library open recent saved models",
     );
     command("New model", Workflow, c.newModel, "brain dump template new map");
+    command(
+      "Save version",
+      BookmarkPlus,
+      c.saveVersion,
+      "named snapshot checkpoint",
+      /Mac/.test(navigator.platform) ? "⌘ ⌥ S" : "Ctrl Alt S",
+    );
+    command(
+      "Version history",
+      History,
+      c.versionHistory,
+      "restore snapshot previous autosaves",
+    );
+    command(
+      "Export .ooux",
+      FileDown,
+      c.downloadProject,
+      "download portable project snapshot backup",
+    );
     if (import.meta.env.PROD)
       command(
         c.accessLabel,

@@ -11,11 +11,13 @@ import {
   Plus,
   Search,
   Trash2,
-  Upload,
+  FileDown,
   X,
 } from "lucide-react";
 import type { Context } from "../main";
-import { download, readCSV } from "../model";
+import { download } from "../model";
+import { exportSnapshot } from "../ooux";
+import { ProjectFiles } from "./ProjectFiles";
 import {
   deleteProject,
   editProject,
@@ -31,7 +33,7 @@ import { Dialog, NameDialog } from "./Workspace";
 import { OfflineStatus } from "./AppAccess";
 import s from "./ProjectLibrary.module.scss";
 
-function Preview({
+export function Preview({
   info: { nodes, edges, frames = [] },
 }: {
   info: ProjectInfo;
@@ -136,7 +138,6 @@ type Action = { kind: "Rename" | "Duplicate" | "Delete"; info: ProjectInfo };
 
 export function ProjectLibrary({ c }: { c: Context }) {
   const panel = useRef<HTMLDialogElement>(null);
-  const file = useRef<HTMLInputElement>(null);
   const [projects, setProjects] = useState<ProjectInfo[]>();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
@@ -230,6 +231,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
     <>
       <dialog
         ref={panel}
+        data-project-drop=""
         className={s.library}
         aria-labelledby="library-heading"
         onClick={(e) => {
@@ -247,27 +249,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
           <header>
             <h1 id="library-heading">Projects</h1>
             <div className={s.actions}>
-              <button disabled={busy} onClick={() => file.current?.click()}>
-                <Upload />
-                Import CSV
-              </button>
-              <input
-                hidden
-                ref={file}
-                type="file"
-                accept=".csv"
-                onChange={async (e) => {
-                  const csv = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!csv) return;
-                  try {
-                    c.createProject(readCSV(await csv.text()));
-                  } catch {
-                    setError(
-                      "Check your CSV. Each object needs a name column.",
-                    );
-                  }
-                }}
+              <ProjectFiles
+                disabled={busy}
+                preview={c.previewFile}
+                create={c.createProject}
+                error={setError}
               />
               <button disabled={busy} className={s.new} onClick={c.newModel}>
                 <Plus />
@@ -373,6 +359,15 @@ export function ProjectLibrary({ c }: { c: Context }) {
                     </button>
                     <button
                       onClick={() =>
+                        run(async () =>
+                          exportSnapshot(info.id, await exportModel(info.id)),
+                        )
+                      }
+                    >
+                      <FileDown /> Export .ooux
+                    </button>
+                    <button
+                      onClick={() =>
                         run(async () => download(await exportModel(info.id)))
                       }
                     >
@@ -398,7 +393,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
                 ) : (
                   <>
                     <strong>No saved projects yet</strong>Start a new model or
-                    import a CSV.
+                    open an .ooux file or a CSV.
                   </>
                 )}
               </div>
@@ -410,7 +405,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
               {c.availability.installed
                 ? "Saved on this device."
                 : "Saved in this browser only."}{" "}
-              Export a CSV to keep a backup.
+              Export .ooux for a backup.
             </span>
             {import.meta.env.PROD && (
               <button
@@ -434,8 +429,8 @@ export function ProjectLibrary({ c }: { c: Context }) {
         (action.kind === "Delete" ? (
           <Dialog title="Delete project?" close={() => setAction(undefined)}>
             <p className={s.confirm}>
-              “{action.info.title}” will be removed from this browser. This
-              cannot be undone.
+              “{action.info.title}” and its version history will be removed from
+              this browser. This cannot be undone.
             </p>
             <footer>
               <button onClick={() => setAction(undefined)}>Cancel</button>
@@ -474,6 +469,7 @@ export function SaveWarning({ c }: { c: Context }) {
             ? "This project changed or was deleted in another tab. Your edits are unsaved."
             : "Your edits couldn’t be saved. Check available browser storage."}
         </span>
+        <button onClick={c.downloadProject}>Export .ooux</button>
         <button onClick={() => download(c.m)}>Export CSV</button>
         {!conflict && <button onClick={c.autosave.retry}>Retry save</button>}
         <button onClick={() => setConfirm(true)}>Reload</button>
@@ -481,8 +477,8 @@ export function SaveWarning({ c }: { c: Context }) {
       {confirm && (
         <Dialog title="Discard unsaved edits?" close={() => setConfirm(false)}>
           <p>
-            Reloading will discard edits in this tab. Export a CSV first to keep
-            them.
+            Reloading will discard edits in this tab. Export a file first to
+            keep them.
           </p>
           <footer>
             <button onClick={() => setConfirm(false)}>Cancel</button>

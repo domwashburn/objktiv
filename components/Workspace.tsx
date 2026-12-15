@@ -29,7 +29,10 @@ export function Dialog({
       ref={panel}
       className={s.dialog + " " + className}
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === panel.current) close();
       }}

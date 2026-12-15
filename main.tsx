@@ -27,6 +27,9 @@ import { prepare, restoreTab, type Project } from "./projects";
 import { useAutosave } from "./useAutosave";
 import { useAvailability } from "./offline";
 import { AppAccess, OfflineStatus } from "./components/AppAccess";
+import { SnapshotDialogs, type SnapshotView } from "./components/Snapshots";
+import { ProjectFiles } from "./components/ProjectFiles";
+import { exportSnapshot } from "./ooux";
 import type { RecordRequest, Drop } from "./records";
 import { normalize } from "./modeling";
 import { AgentCreate, type AgentRequest } from "./components/AgentCreate";
@@ -57,7 +60,6 @@ import {
   example,
   uid,
   download,
-  readCSV,
   type Model,
   type Obj,
   type Link,
@@ -74,7 +76,9 @@ import {
   Plus,
   PanelLeft,
   Download,
-  Upload,
+  FileDown,
+  History,
+  BookmarkPlus,
   FilePlus,
   PenLine,
   FolderOpen,
@@ -93,6 +97,7 @@ function useModel(project: EditorProject, activate: Activate) {
   }).current;
   const [emptyLibrary] = useState(() => !!project.welcome && hiddenGuide());
   const [library, showLibrary] = useState(emptyLibrary);
+  const [snapshots, showSnapshots] = useState<SnapshotView>();
   const availability = useAvailability();
   const [accessOpen, showAccess] = useState(false);
   const [guide, showGuide] = useState<GuideMode | undefined>(() =>
@@ -442,6 +447,16 @@ function useModel(project: EditorProject, activate: Activate) {
         showGuide("blank");
       });
   }
+  function showSnapshot(view: SnapshotView) {
+    autosave.whenSaved(() => showSnapshots(view));
+  }
+  function downloadProject() {
+    try {
+      exportSnapshot(project.id, m);
+    } catch {
+      notify("Couldn’t export this project. Try exporting a CSV.");
+    }
+  }
   const sectionColor = (name: string) =>
     m.tables!.sections.find((s) => s.name === name)?.color || colors[5];
   return {
@@ -453,6 +468,12 @@ function useModel(project: EditorProject, activate: Activate) {
       ? "Offline access"
       : "Install Objectify",
     library,
+    snapshots,
+    closeSnapshots: () => showSnapshots(undefined),
+    previewFile: (file: File) => showSnapshot({ file }),
+    versionHistory: () => showSnapshot("history"),
+    saveVersion: () => showSnapshot("save"),
+    downloadProject,
     openLibrary: () => autosave.whenSaved(() => showLibrary(true)),
     closeLibrary: () => showLibrary(false),
     openProject,
@@ -548,6 +569,17 @@ function App({
   useEffect(() => {
     function search(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]")) return;
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.altKey &&
+        e.code === "KeyS" &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        open(false);
+        if (!e.repeat) c.saveVersion();
+        return;
+      }
       if (isPathShortcut(e)) {
         const target = e.target as HTMLElement;
         const record =
@@ -633,7 +665,43 @@ function App({
     return () => window.removeEventListener("keydown", handle);
   });
   return (
-    <div className={s.app} onClick={() => open(false)}>
+    <div
+      className={s.app}
+      onClick={() => open(false)}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        const target = (e.target as HTMLElement).closest("dialog");
+        if (target && !target.hasAttribute("data-project-drop")) {
+          e.dataTransfer.dropEffect = "none";
+          return;
+        }
+        e.dataTransfer.dropEffect = "copy";
+        (target ?? e.currentTarget).setAttribute("data-file-hover", "");
+      }}
+      onDragLeave={(e) => {
+        if (
+          e.relatedTarget instanceof Node &&
+          e.currentTarget.contains(e.relatedTarget)
+        )
+          return;
+        document
+          .querySelectorAll("[data-file-hover]")
+          .forEach((el) => el.removeAttribute("data-file-hover"));
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        document
+          .querySelectorAll("[data-file-hover]")
+          .forEach((el) => el.removeAttribute("data-file-hover"));
+        const modal = (e.target as HTMLElement).closest("dialog");
+        if (modal && !modal.hasAttribute("data-project-drop")) return;
+        open(false);
+        const file = e.dataTransfer.files[0];
+        if (file) c.previewFile(file);
+      }}
+    >
       <nav data-sidebar={side}>
         <button
           className={s.brand}
@@ -687,28 +755,34 @@ function App({
               <FolderOpen />
               Load file management
             </button>
+            <ProjectFiles
+              preview={c.previewFile}
+              create={c.createProject}
+              error={alert}
+              closeMenu={() => open(false)}
+            />
+            <hr />
+            <button
+              onClick={c.saveVersion}
+              aria-keyshortcuts="Meta+Alt+S Control+Alt+S"
+            >
+              <BookmarkPlus />
+              Save version
+            </button>
+            <button onClick={c.versionHistory}>
+              <History />
+              Version history
+            </button>
+            <hr />
+            <button onClick={c.downloadProject}>
+              <FileDown />
+              Export .ooux
+            </button>
             <button onClick={() => download(m)}>
               <Download />
               Export CSV
             </button>
-            <label>
-              <Upload />
-              Import CSV
-              <input
-                hidden
-                type="file"
-                accept=".csv"
-                onChange={async (e) => {
-                  open(false);
-                  try {
-                    const file = e.target.files?.[0];
-                    if (file) c.createProject(readCSV(await file.text()));
-                  } catch {
-                    alert("Check your CSV. Each object needs a name column.");
-                  }
-                }}
-              />
-            </label>
+
             {import.meta.env.PROD && (
               <button
                 className={s.installOption}
@@ -807,7 +881,18 @@ function App({
         {c.notice && (
           <div role="status" className={s.toast}>
             {c.notice}
-            {c.canUndo && <button onClick={() => c.history(true)}>Undo</button>}
+            {c.notice === "Version saved" ? (
+              <button
+                onClick={() => {
+                  c.notify(undefined);
+                  c.versionHistory();
+                }}
+              >
+                View history
+              </button>
+            ) : (
+              c.canUndo && <button onClick={() => c.history(true)}>Undo</button>
+            )}
             <button aria-label="Dismiss" onClick={() => c.notify(undefined)}>
               <X />
             </button>
@@ -818,6 +903,7 @@ function App({
             mode={c.guide}
             blank={c.blank}
             importModel={c.createProject}
+            previewFile={c.previewFile}
             model={m}
             close={() => c.showGuide(undefined)}
             create={(next, sections) => {
@@ -866,6 +952,7 @@ function App({
         {c.dialog && (
           <NameDialog request={c.dialog} close={() => c.ask(undefined)} />
         )}
+        {c.snapshots && <SnapshotDialogs c={c} view={c.snapshots} />}
       </main>
     </div>
   );
