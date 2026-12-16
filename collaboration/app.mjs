@@ -117,30 +117,51 @@ export function application({
     if (action.startsWith("admin/")) return admin.manage(action, email, body);
     if (action.startsWith("beta/"))
       return access.manage(action, email, body, ip);
-    if (action === "library")
+    if (action === "library") {
+      const { known = [] } = body;
+      requireThat(
+        Array.isArray(known) &&
+          known.length <= 500 &&
+          known.every((id) => typeof id === "string" && uuid.test(id)),
+      );
       return {
+        deleted: await store.deleted(known),
         items:
-          await sql(`SELECT p.id,p.title,p.owner,p.updated as updatedAt, COALESCE(m.role,'owner') AS role
+          await sql(`SELECT p.id,p.title,p.owner,p.revision,p.updated as updatedAt, COALESCE(m.role,'owner') AS role
           FROM projects p LEFT JOIN members m ON m.project=p.id AND m.email=?
-          WHERE p.owner=? OR m.email IS NOT NULL ORDER BY p.updated DESC`).all(
+          WHERE p.revision>0 AND (p.owner=? OR m.email IS NOT NULL) ORDER BY p.updated DESC`).all(
             email,
             email,
           ),
       };
+    }
     const { id } = body;
     requireThat(typeof id === "string" && uuid.test(id));
+    if (action === "sync") return live.poll(req, res, body, { email, hash });
     if (action === "invite") {
       await account.limit("invite:" + email, 50);
       await account.limit("recipient:" + id + address(body.email), 5);
     }
     if (action === "create" || action === "save-version")
       await account.limit("uploads:" + email, 60);
-    const changed = !["access", "create", "version", "versions"].includes(
-      action,
-    );
+    const changed = ![
+      "access",
+      "create",
+      "download",
+      "people",
+      "version",
+      "versions",
+      "prepare-local",
+      "move-status",
+    ].includes(action);
     const notice =
-      (["save-version", "edit-version"].includes(action) ? "versions:" : "") +
-      id;
+      (action === "delete"
+        ? "deleted:"
+        : action === "unshare"
+          ? "closed:"
+          : ["save-version", "edit-version"].includes(action)
+            ? "versions:"
+            : "") + id;
     const result = await store.write(async () => {
       const current = await account.identify(req);
       requireThat(current.email === email, 401, "Sign in again.");
@@ -160,7 +181,21 @@ export function application({
       await store.create(id, email, body.model, creation);
       return { id };
     }
+    if (action === "unshare" || action === "move-status") {
+      requireThat(
+        body.as === email &&
+          typeof body.to === "string" &&
+          uuid.test(body.to) &&
+          body.to !== id,
+      );
+      if (action === "move-status")
+        return { moved: await store.moved(id, email, body.to) };
+      await store.unshare(id, email, body);
+      return { moved: true };
+    }
     const ownerOnly = [
+      "delete",
+      "prepare-local",
       "invite",
       "role",
       "remove",
@@ -169,13 +204,33 @@ export function application({
       "edit-version",
     ].includes(action);
     const project = await store.access(id, email, ownerOnly);
+    if (action === "delete") {
+      requireThat(body.as === email && body.confirm === true);
+      requireThat(
+        body.revision === project.revision,
+        409,
+        "This model changed. Review it before deleting it.",
+      );
+      await store.retire(id, "deleted");
+      return { deleted: true };
+    }
     if (action === "access")
       return { email, owner: project.owner, role: project.role };
+    if (action === "prepare-local") {
+      requireThat(
+        body.revision === project.revision,
+        409,
+        "Wait for the newest changes to sync and try again.",
+      );
+      return store.manifest(id, project.revision);
+    }
     requireThat(
       project.role !== "viewer",
       403,
       "You have view-only access to this model.",
     );
+    if (action === "download") return store.load(id);
+    if (action === "people") return live.people(id);
     if (action === "invite" || action === "role") {
       const to = address(body.email);
       requireThat(to !== email, 400, "You already own this project.");
@@ -244,12 +299,7 @@ export function application({
       await store.transfer(id, to);
       return {};
     }
-    if (action === "versions")
-      return {
-        entries: await sql(
-          "SELECT id,projectId,revision,kind,name,note,createdAt FROM versions WHERE projectId=? ORDER BY createdAt DESC,revision DESC",
-        ).all(id),
-      };
+    if (action === "versions") return { entries: await store.versions(id) };
     if (
       action === "save-version" ||
       (action === "edit-version" && body.details)
@@ -318,7 +368,8 @@ export function application({
           req.headers["content-type"] === "application/json",
         403,
       );
-      const limit = path === "/api/create" ? store.limit : 24000;
+      const limit =
+        path === "/api/create" || path === "/api/sync" ? store.limit : 24000;
       requireThat(!req.headers["content-encoding"], 415);
       requireThat(
         !req.headers["content-length"] ||

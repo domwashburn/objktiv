@@ -59,7 +59,7 @@ export function sqlite(filename) {
       closedAt INTEGER NOT NULL, usedBy TEXT
     );
     -- Preserve owners and signed-in editors from the pre-beta schema.
-    INSERT OR IGNORE INTO accounts SELECT DISTINCT owner,unixepoch()*1000 FROM projects;
+    INSERT OR IGNORE INTO accounts SELECT DISTINCT owner,unixepoch()*1000 FROM projects WHERE revision>0;
     INSERT OR IGNORE INTO accounts SELECT DISTINCT email,NULL FROM sessions WHERE expires>unixepoch()*1000;
     CREATE TABLE IF NOT EXISTS members (
       project TEXT REFERENCES projects(id) ON DELETE CASCADE, email TEXT NOT NULL, joined INTEGER,

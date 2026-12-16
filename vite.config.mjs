@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { siteFiles, safePath } from "./collaboration/security.mjs";
 import { defineConfig } from "vite";
 
+let multiplayer = false;
+
 // Build the offline list from actual outputs, including CSS, lazy chunks,
 // fonts and the DuckDB worker and WASM binary. Dev never installs a worker.
 export default defineConfig({
@@ -51,6 +53,9 @@ export default defineConfig({
     {
       name: "objectify-offline",
       apply: "build",
+      configResolved(config) {
+        multiplayer = config.mode === "multiplayer";
+      },
       async writeBundle({ dir }, bundle) {
         siteFiles(dir);
         const worker = await readFile(
@@ -71,7 +76,7 @@ export default defineConfig({
         const paths = files.map((file) => "/" + file);
         await writeFile(
           join(dir, "sw.js"),
-          `const VERSION = "${version}";\nconst PATHS = ${JSON.stringify(paths, null, 2)};\n` +
+          `const VERSION = "${version}";\nconst MULTIPLAYER = ${multiplayer};\nconst PATHS = ${JSON.stringify(paths, null, 2)};\n` +
             worker,
         );
       },

@@ -6,31 +6,40 @@ import {
   Copy,
   KeyRound,
   LockKeyhole,
+  Monitor,
   RefreshCw,
   WifiOff,
 } from "lucide-react";
 import { Dialog } from "./Workspace";
 import { Wordmark } from "./Wordmark";
 import type { Context } from "../main";
-import { projectInfo, rememberShared, type Project } from "../projects";
+import {
+  projectInfo,
+  rememberShared,
+  forgetDeleted,
+  type Project,
+} from "../projects";
 import { exportSnapshot } from "../ooux";
 import {
   request,
   livePath,
   useRoom,
   roleLabel,
+  SharedProject,
+  type People,
   type InviteRole,
   type Identity,
 } from "../multiplayer";
 import s from "./Sharing.module.scss";
 import { Room } from "../room";
+import { makeLocal, recoverMoves } from "../moveLocal";
 import { Avatar } from "./ShareButton";
 import ui from "./ui.module.scss";
 import { useAccount, Inbox, Redeem, useTask } from "./Account";
 
 const Viewer = lazy(() => import("./Viewer"));
 
-function Enable({ c }: { c: Context }) {
+function Enable({ c, lock }: { c: Context; lock: (value: boolean) => void }) {
   const { me, prompt, signOut, activate } = useAccount("share");
   const { busy, error, run } = useTask();
   if (!me) return prompt;
@@ -48,12 +57,9 @@ function Enable({ c }: { c: Context }) {
       ) : (
         <>
           <p>
-            Move <b>{c.m.title}</b> to{" "}
-            {location.hostname === "127.0.0.1"
-              ? "this computer’s collaboration server"
-              : "the collaboration server"}
-            . You’ll own the shared model. Only people you invite can open it.
-            Earlier private versions stay in this browser.
+            Move <b>{c.m.title}</b> from this browser to Shared projects. Only
+            people you invite can open it. Earlier private versions stay in this
+            browser. You can make the model local again at any time.
           </p>
           {error}
           <button
@@ -67,13 +73,19 @@ function Enable({ c }: { c: Context }) {
                   throw Error(
                     "The project changed in another tab. Reopen it before sharing.",
                   );
-                await request("create", {
-                  id: ref.id,
-                  as: me.email,
-                  model: c.m,
-                });
-                await rememberShared(ref.id, { ref, email: me.email });
-                location.replace(livePath(ref.id) + "?share=1");
+                lock(true);
+                try {
+                  await request("create", {
+                    id: ref.id,
+                    as: me.email,
+                    model: c.m,
+                  });
+                  await rememberShared(ref.id, { ref, email: me.email });
+                  location.replace(livePath(ref.id) + "?share=1");
+                } catch (err) {
+                  lock(false);
+                  throw err;
+                }
               })
             }
           >
@@ -86,8 +98,23 @@ function Enable({ c }: { c: Context }) {
   );
 }
 
-function Manage({ room }: { room: Room }) {
-  const { owner, members, online } = useRoom(room);
+function Manage({
+  project,
+  title,
+  lock,
+  unshare = false,
+  close,
+}: {
+  project: SharedProject;
+  title: string;
+  lock: (value: boolean) => void;
+  unshare?: boolean;
+  close: () => void;
+}) {
+  const room = project instanceof Room ? project : undefined;
+  const live = useRoom(room);
+  const [roster, setRoster] = useState<People>();
+  const [local, showLocal] = useState(unshare);
   const [inviteRole, setInviteRole] = useState<InviteRole>("viewer");
   const [email, setEmail] = useState("");
   const [session, setSession] = useState<Identity>();
@@ -98,14 +125,28 @@ function Manage({ room }: { room: Room }) {
     email: string;
     action: "remove" | "transfer";
   }>();
-  const { busy, error, run } = useTask();
+  const { busy, error, run, clearError } = useTask();
+  const loadPeople = async () => {
+    if (!room) setRoster(await project.call<People>("people"));
+  };
   useEffect(() => {
     request<Identity>("session")
       .then(setSession)
       .catch(() => {});
-  }, []);
-  const isOwner = owner === room.email;
-  const link = location.origin + livePath(room.id);
+    if (!room) void run(loadPeople);
+  }, [project]);
+  if (!room && !roster)
+    return error ? (
+      <>
+        {error}
+        <button onClick={() => run(loadPeople)}>Retry</button>
+      </>
+    ) : (
+      <p role="status">Checking access…</p>
+    );
+  const { owner, members, online } = roster ?? live;
+  const isOwner = owner === project.email && (!room || live.role === "owner");
+  const link = location.origin + livePath(project.id);
   const list = [
     { email: owner, joined: 1, role: "owner" as const },
     ...members,
@@ -113,7 +154,8 @@ function Manage({ room }: { room: Room }) {
   const changeRole = (email: string, role: InviteRole) =>
     run(async () => {
       setStatus("");
-      await room.call("role", { email, role });
+      await project.call("role", { email, role });
+      await loadPeople();
       open("");
       setStatus(
         email + " is now " + (role === "viewer" ? "a viewer" : "an editor"),
@@ -122,10 +164,11 @@ function Manage({ room }: { room: Room }) {
   const invite = (email: string, role: InviteRole) =>
     run(async () => {
       setStatus("");
-      const result = await room.call<{ manualInvites?: boolean }>("invite", {
+      const result = await project.call<{ manualInvites?: boolean }>("invite", {
         email,
         role,
       });
+      await loadPeople();
       setEmail("");
       setInviteRole("viewer");
       open("");
@@ -135,6 +178,55 @@ function Manage({ room }: { room: Room }) {
           : "Invitation sent to " + email,
       );
     });
+  if (local && isOwner) {
+    return (
+      <>
+        <p>
+          Make <b>{title}</b> local to this browser?
+        </p>
+        <p>
+          Objectify will save the latest synced model and its versions here,
+          then remove the shared model. Everyone else will be disconnected. The
+          link and all invitations will stop working.
+        </p>
+        <p>Sharing again creates a new link. You’ll stay signed in.</p>
+        {error}
+        <footer>
+          <button
+            disabled={busy}
+            onClick={() => {
+              clearError();
+              if (unshare) close();
+              else showLocal(false);
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            className={s.danger}
+            disabled={
+              busy ||
+              (!!room && (live.dirty || !live.connected || !!live.conflict))
+            }
+            onClick={() =>
+              run(async () => {
+                lock(true);
+                try {
+                  await makeLocal(project, room);
+                  if (!room) close();
+                } catch (e) {
+                  lock(false);
+                  throw e;
+                }
+              })
+            }
+          >
+            {busy ? "Saving locally…" : "Stop sharing and make local"}
+          </button>
+        </footer>
+      </>
+    );
+  }
   if (confirm && isOwner) {
     const transfer = confirm.action === "transfer";
     return (
@@ -158,7 +250,8 @@ function Manage({ room }: { room: Room }) {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                await room.call(confirm.action, { email: confirm.email });
+                await project.call(confirm.action, { email: confirm.email });
+                await loadPeople();
                 setConfirm(undefined);
                 open("");
                 setStatus(
@@ -175,6 +268,7 @@ function Manage({ room }: { room: Room }) {
   }
   return (
     <>
+      {!room && <strong className={s.subject}>{title}</strong>}
       {isOwner && manual && (
         <p>
           Add an email address, then send the private link yourself. Each person
@@ -222,7 +316,7 @@ function Manage({ room }: { room: Room }) {
       </div>
       <div className={s.list}>
         {list.map((person) => {
-          const self = person.email === room.email;
+          const self = person.email === project.email;
           const role = roleLabel[person.role];
           return (
             <div key={person.email}>
@@ -272,7 +366,7 @@ function Manage({ room }: { room: Room }) {
                         setConfirm({ action: "transfer", email: person.email })
                       }
                     >
-                      Make owner
+                      {room ? "Make owner" : "Transfer ownership"}
                     </button>
                   )}
                   {!manual && !person.joined && (
@@ -329,31 +423,91 @@ function Manage({ room }: { room: Room }) {
             {status}
           </div>
         ))}
-      <footer>
-        {session?.local && <Inbox />}
+      {isOwner && (
         <button
-          onClick={() =>
-            run(async () => {
-              await request("logout");
-              location.replace("/");
-            })
-          }
+          className={s.makeLocal}
+          disabled={busy}
+          onClick={() => {
+            open("");
+            clearError();
+            setStatus("");
+            showLocal(true);
+          }}
         >
-          Sign out
+          <Monitor /> Make local
         </button>
-      </footer>
+      )}
+      {room && (
+        <footer>
+          {session?.local && <Inbox />}
+          <button
+            onClick={() =>
+              run(async () => {
+                await request("logout");
+                location.replace("/");
+              })
+            }
+          >
+            Sign out
+          </button>
+        </footer>
+      )}
     </>
   );
 }
+export function LibrarySharing({
+  project,
+  title,
+  unshare,
+  close,
+}: {
+  project: SharedProject;
+  title: string;
+  unshare: boolean;
+  close: () => void;
+}) {
+  const [locked, lock] = useState(false);
+  return (
+    <Dialog
+      title={unshare ? "Stop sharing?" : "Manage collaborators"}
+      className={s.share + (locked ? " " + s.locked : "")}
+      close={() => {
+        if (!locked) close();
+      }}
+    >
+      <div className={s.body}>
+        <Manage
+          project={project}
+          title={title}
+          lock={lock}
+          unshare={unshare}
+          close={close}
+        />
+      </div>
+    </Dialog>
+  );
+}
 export function ShareDialog({ c }: { c: Context }) {
+  const [locked, lock] = useState(false);
   return (
     <Dialog
       title="Share model"
-      className={s.share}
-      close={() => c.setSharing(false)}
+      className={s.share + (locked ? " " + s.locked : "")}
+      close={() => {
+        if (!locked) c.setSharing(false);
+      }}
     >
       <div className={s.body}>
-        {c.room ? <Manage room={c.room} /> : <Enable c={c} />}
+        {c.room ? (
+          <Manage
+            project={c.room}
+            title={c.m.title}
+            lock={lock}
+            close={() => c.setSharing(false)}
+          />
+        ) : (
+          <Enable c={c} lock={lock} />
+        )}
       </div>
     </Dialog>
   );
@@ -406,7 +560,7 @@ export function SyncWarning({ c }: { c: Context }) {
             Retry now
           </button>
         )}
-        {!c.live.dirty && <a href="/">Back to private projects</a>}
+        {!c.live.dirty && <a href="/?projects=1">Back to projects</a>}
       </div>
     </Dialog>
   );
@@ -422,8 +576,8 @@ function Gate({ children }: { children: ReactNode }) {
         </a>
         <h1>Shared model</h1>
         {children}
-        <a className={s.back} href="/">
-          Back to private projects
+        <a className={s.back} href="/?projects=1">
+          Back to projects
         </a>
       </section>
     </div>
@@ -445,6 +599,18 @@ function Connected({
   const state = useRoom(room);
   useEffect(room.start, [room]);
   useEffect(() => {
+    if (!state.denied) return;
+    if (state.deleted) {
+      void forgetDeleted([id]).catch(() => {});
+      return;
+    }
+    void recoverMoves(email, id)
+      .then((moved) => {
+        if (moved) location.replace("/");
+      })
+      .catch(() => {});
+  }, [email, id, state.denied, state.deleted]);
+  useEffect(() => {
     if (state.project) rememberShared(id).catch(() => {});
   }, [state.project?.id, id]);
   if (state.denied)
@@ -452,19 +618,26 @@ function Connected({
       <Gate>
         <p role="alert">{state.denied}</p>
         <small>Signed in as {email}</small>
-        <button className={s.primary} onClick={signOut}>
-          Use another email
-        </button>
+        {!state.deleted && (
+          <button className={s.primary} onClick={signOut}>
+            Use another email
+          </button>
+        )}
       </Gate>
     );
   if (!state.project)
     return (
       <Gate>
-        <p role="status">Connecting to the shared model…</p>
-        <button onClick={room.connect}>
-          <WifiOff />
-          Retry connection
-        </button>
+        {state.connectionError ? (
+          <>
+            <p role="status">{state.connectionError} Retrying automatically.</p>
+            <button onClick={room.connect}>
+              <WifiOff /> Retry connection
+            </button>
+          </>
+        ) : (
+          <p role="status">Opening the shared model…</p>
+        )}
       </Gate>
     );
   if (state.role === "viewer")

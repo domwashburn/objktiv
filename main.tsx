@@ -27,6 +27,7 @@ import {
 } from "./components/ProjectLibrary";
 import { prepare, restoreTab, saveProject, type Project } from "./projects";
 import {
+  lastEmail,
   loginFlow,
   multiplayer,
   request,
@@ -671,13 +672,16 @@ function App({
   const [menu, open] = useState(false);
   const [palette, showPalette] = useState(false);
   const [account, showAccount] = useState(false);
-  const [email, setEmail] = useState(room?.email);
+  const [email, setEmail] = useState(
+    () => room?.email ?? (multiplayer ? lastEmail() : undefined),
+  );
   const checkingAccount = account || c.library || c.sharing;
   useEffect(() => {
     // A session lookup must never hold up opening or saving a local model.
     if (!multiplayer || room || checkingAccount) return;
     let active = true;
     const sync = () => {
+      setEmail(lastEmail());
       if (navigator.onLine)
         request<Identity>("session")
           .then((user) => {
@@ -687,9 +691,13 @@ function App({
     };
     sync();
     window.addEventListener("focus", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("pageshow", sync);
     return () => {
       active = false;
       window.removeEventListener("focus", sync);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("pageshow", sync);
     };
   }, [checkingAccount, room]);
   const signIn = () => c.autosave.whenSaved(() => showAccount(true));

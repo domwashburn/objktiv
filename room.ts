@@ -3,6 +3,7 @@ import type { Model } from "./model";
 import { applyChanges, changes, type Change } from "./changes";
 import {
   request,
+  SharedProject,
   SharingError,
   empty,
   type ProjectRole,
@@ -26,12 +27,15 @@ type Frame =
 
 // One outstanding write per tab. Keep the optimistic view separate from the
 // accepted revision so incoming edits can be applied underneath local work.
-export class Room {
-  id: string;
-  email: string;
+export class Room extends SharedProject {
   state = empty;
   private listeners = new Set<() => void>();
   private socket?: WebSocket;
+  private opening = false;
+  private handshake?: number;
+  private http?: string;
+  private stamp?: string;
+  private polling?: AbortController;
   private reconnect?: number;
   private timer?: number;
   private stopped = false;
@@ -42,10 +46,6 @@ export class Room {
   private recovery?: Change[];
   revision = 0;
   model?: Model;
-  constructor(id: string, email: string) {
-    this.id = id;
-    this.email = email;
-  }
   private get key() {
     return "objectify.waiting." + this.id + "." + this.email;
   }
@@ -60,13 +60,8 @@ export class Room {
     this.state = { ...this.state, ...update };
     for (const f of this.listeners) f();
   }
-  call<T = void>(action: string, data: object = {}) {
-    return request<T>(action, { id: this.id, as: this.email, ...data });
-  }
   versions = async () =>
     (await this.call<{ entries: Version[] }>("versions")).entries;
-  version = async (v: Version) =>
-    (await this.call<{ model: Model }>("version", { version: v.id })).model;
   save = (name: string, note: string) =>
     this.call<Version>("save-version", {
       details: { name, note },
@@ -105,61 +100,164 @@ export class Room {
     window.addEventListener("online", this.connect);
     window.addEventListener("offline", this.disconnect);
     window.addEventListener("pagehide", this.persist);
+    window.addEventListener("pagehide", this.leave);
+    window.addEventListener("pageshow", this.resume);
     window.addEventListener("beforeunload", this.protect);
     this.connect();
     return () => {
       this.stopped = true;
       clearTimeout(this.reconnect);
+      clearTimeout(this.handshake);
       clearTimeout(this.timer);
+      this.leave();
       this.socket?.close();
       window.removeEventListener("online", this.connect);
       window.removeEventListener("offline", this.disconnect);
       window.removeEventListener("pagehide", this.persist);
+      window.removeEventListener("pagehide", this.leave);
+      window.removeEventListener("pageshow", this.resume);
       window.removeEventListener("beforeunload", this.protect);
     };
   };
+  private resume = (e: PageTransitionEvent) => {
+    if (e.persisted) this.connect();
+  };
+  private leave = () => {
+    if (!this.http) return;
+    this.polling?.abort();
+    this.polling = undefined;
+    this.stamp = this.tx = undefined;
+    void fetch("/api/sync", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: this.id,
+        as: this.email,
+        client: this.http,
+        revision: this.revision,
+        leave: true,
+      }),
+    }).catch(() => {});
+  };
   private disconnect = () => {
     this.notify({ connected: false, online: [] });
+    this.polling?.abort();
+    this.polling = undefined;
+    this.tx = this.stamp = undefined;
     this.socket?.close();
+  };
+  // Keep the WebSocket protocol on networks that support it. If the upgrade
+  // fails or no first frame arrives, continue over authenticated HTTPS.
+  private fallback = () => {
+    clearTimeout(this.handshake);
+    const old = this.socket;
+    this.socket = undefined;
+    old?.close();
+    this.http ??= crypto.randomUUID();
+    void this.poll();
   };
   connect = async () => {
     clearTimeout(this.reconnect);
     if (
       this.stopped ||
+      this.opening ||
+      this.polling ||
       this.state.denied ||
       (this.socket && this.socket.readyState < 2)
     )
       return;
+    if (this.http) return this.poll();
+    this.opening = true;
     try {
       const { email } = await this.call<{ email: string }>("access");
       if (this.stopped || (this.socket && this.socket.readyState < 2)) return;
       if (email !== this.email) throw new SharingError(401, "Sign in again.");
       const url = new URL("/live/" + this.id, location.href);
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const socket = (this.socket = new WebSocket(url));
+      let socket: WebSocket;
+      try {
+        socket = this.socket = new WebSocket(url);
+      } catch {
+        return this.fallback();
+      }
+      let ready = false;
+      this.handshake = window.setTimeout(this.fallback, 2500);
       socket.onmessage = (e) => {
         if (socket !== this.socket || this.stopped) return;
         try {
-          this.receive(JSON.parse(e.data));
+          const frame = JSON.parse(e.data);
+          this.receive(frame);
+          if (frame.type === "snapshot") {
+            ready = true;
+            clearTimeout(this.handshake);
+          }
         } catch {
           socket.close();
         }
       };
       socket.onclose = (e) => {
         if (this.stopped || socket !== this.socket) return;
+        clearTimeout(this.handshake);
         this.socket = undefined;
         this.tx = undefined;
-        if (e.code === 4403) this.deny(e.reason);
+        if (e.code === 4410) this.deny(e.reason, true);
+        else if (e.code === 4403) this.deny(e.reason);
+        else if (!ready && navigator.onLine) this.fallback();
         else this.retry();
       };
     } catch (e) {
       if (this.stopped) return;
-      if (e instanceof SharingError && [401, 403].includes(e.status))
-        this.deny(e.message);
-      else this.retry();
+      if (e instanceof SharingError && [401, 403, 410].includes(e.status))
+        this.deny(e.message, e.status === 410);
+      else this.retry(e);
+    } finally {
+      this.opening = false;
     }
   };
-  private deny(message: string) {
+  private async poll(ops?: Change[]) {
+    if (this.stopped || this.state.denied || !this.http || !navigator.onLine)
+      return;
+    this.polling?.abort();
+    const controller = (this.polling = new AbortController());
+    try {
+      const result = await request<{ frames: Frame[]; stamp: string }>(
+        "sync",
+        {
+          id: this.id,
+          as: this.email,
+          client: this.http,
+          revision: this.revision,
+          role: this.state.role,
+          stamp: this.stamp,
+          ops,
+          tx: this.tx,
+        },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+      );
+      if (controller.signal.aborted || this.stopped) return;
+      this.stamp = result.stamp;
+      for (const frame of result.frames) this.receive(frame);
+    } catch (e) {
+      if (controller.signal.aborted || this.stopped) return;
+      this.tx = undefined;
+      this.polling = undefined;
+      if (e instanceof SharingError && [401, 403, 410].includes(e.status))
+        return this.deny(e.message, e.status === 410);
+      if (
+        ops &&
+        e instanceof SharingError &&
+        [400, 409, 413, 422].includes(e.status)
+      )
+        this.conflict(e.message);
+      else {
+        this.stamp = undefined;
+        return this.retry(e);
+      }
+    }
+    if (!controller.signal.aborted) void this.poll();
+  }
+  private deny(message: string, deleted = false) {
     clearTimeout(this.timer);
     this.model = this.acknowledged = undefined;
     this.recovery = undefined;
@@ -171,15 +269,23 @@ export class Room {
       ...empty,
       role: undefined,
       denied: message,
+      deleted,
       connected: false,
       project: undefined,
       dirty: false,
       conflict: undefined,
     });
   }
-  private retry() {
+  private retry(error?: unknown) {
     clearTimeout(this.reconnect);
-    this.notify({ connected: false, online: [] });
+    this.notify({
+      connected: false,
+      online: [],
+      connectionError:
+        error instanceof SharingError
+          ? error.message
+          : "Connection interrupted.",
+    });
     this.persist();
     this.reconnect = window.setTimeout(this.connect, this.delay);
     this.delay = Math.min(8000, 2 * this.delay);
@@ -281,6 +387,7 @@ export class Room {
     }
     this.notify({
       connected: true,
+      connectionError: undefined,
       role,
       dirty,
       remote: this.state.remote + Number(!own && !first),
@@ -349,7 +456,7 @@ export class Room {
       !this.acknowledged ||
       !this.state.connected ||
       this.state.conflict ||
-      this.socket?.readyState !== WebSocket.OPEN
+      (!this.http && this.socket?.readyState !== WebSocket.OPEN)
     )
       return;
     const ops = changes(this.acknowledged, this.model);
@@ -360,7 +467,8 @@ export class Room {
       return;
     }
     this.tx = crypto.randomUUID();
-    this.socket.send(
+    if (this.http) return void this.poll(ops);
+    this.socket!.send(
       JSON.stringify({
         type: "edit",
         ops,

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { Room } from "./room";
 export type { Room };
 import type { Model } from "./model";
-import type { Project } from "./projects";
+import type { Project, Version } from "./projects";
 
 export const multiplayer = import.meta.env.MODE === "multiplayer";
 export const livePath = (id: string) => "/p/" + id;
@@ -26,6 +26,7 @@ export type ProjectRole = InviteRole | "owner";
 export const roleLabel = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
 export type LibraryEntry = {
   role: ProjectRole;
+  revision: number;
   id: string;
   title: string;
   owner: string;
@@ -38,19 +39,40 @@ export class SharingError extends Error {
     this.status = status;
   }
 }
+// Remember only the last verified identity for this tab's offline UI. All
+// permissions, model reads and writes still require a fresh server session.
+const hintKey = "objectify.account";
+export function lastEmail(): string | undefined {
+  try {
+    return sessionStorage.getItem(hintKey) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+function rememberEmail(email?: string) {
+  try {
+    if (email) sessionStorage.setItem(hintKey, email);
+    else sessionStorage.removeItem(hintKey);
+  } catch {
+    // The HttpOnly session works without browser storage.
+  }
+}
 export async function request<T = void>(
   action: string,
   body: object = {},
+  signal?: AbortSignal,
 ): Promise<T> {
   try {
     const response = await fetch("/api/" + action, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: signal ?? AbortSignal.timeout(20000),
     });
     const result = await response.json();
     if (!response.ok) throw new SharingError(response.status, result.error);
+    if (action === "session" || action === "verify" || action === "logout")
+      rememberEmail(result.email);
     return result;
   } catch (err) {
     if (err instanceof SharingError) throw err;
@@ -59,6 +81,20 @@ export async function request<T = void>(
       "Can’t reach the collaboration server. Check your connection and retry.",
     );
   }
+}
+// Library actions use the same account-bound requests as the editor and
+// don't need to establish a live connection or mark the user as present.
+export class SharedProject {
+  constructor(
+    readonly id: string,
+    readonly email: string,
+  ) {}
+  call<T = void>(action: string, data: object = {}) {
+    return request<T>(action, { ...data, id: this.id, as: this.email });
+  }
+  version = async (v: Version) =>
+    (await this.call<{ model: Model }>("version", { version: v.id })).model;
+  download = () => this.call<{ model: Model; revision: number }>("download");
 }
 export type People = {
   owner: string;
@@ -70,7 +106,9 @@ export type LiveState = People & {
   role?: ProjectRole;
   discarded?: boolean;
   connected: boolean;
+  connectionError?: string;
   denied?: string;
+  deleted?: boolean;
   dirty: boolean;
   conflict?: string;
   history: number;

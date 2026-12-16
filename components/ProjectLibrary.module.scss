@@ -215,9 +215,29 @@ dialog.library {
       width: 145px;
       font-weight: 480;
     }
-    button:last-child {
+    button.destructive {
       color: #be304d;
     }
+  }
+  .menu.sharedMenu {
+    max-width: calc(100% - 20px);
+    max-height: 180px;
+    button {
+      width: 203px;
+      max-width: 100%;
+      gap: 8px;
+      padding-block: 5px;
+      @media (max-width: 590px) {
+        padding-block: 4px;
+      }
+    }
+  }
+  .copied {
+    color: #05735d;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
   }
   footer {
     padding: 15px var(--pad);

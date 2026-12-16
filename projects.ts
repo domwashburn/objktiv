@@ -50,6 +50,7 @@ export function summarize(ref: ProjectRef, model: Model, checkpointAt = 0) {
 export type ProjectInfo = ReturnType<typeof summarize> & {
   shared?: boolean;
   sharedBy?: string;
+  returning?: { from: string; email: string };
 };
 
 export type Version = {
@@ -124,11 +125,13 @@ async function transaction<T>(
     versions: IDBObjectStore,
     bodies: IDBObjectStore,
   ) => Promise<T>,
+  options?: IDBTransactionOptions,
 ) {
   const db = await (database ??= openDatabase());
   const tx = db.transaction(
     ["projects", "models", "settings", "versions", "versionModels"],
     mode,
+    options,
   );
   return new Promise<T>((resolve, reject) => {
     const pending = run(
@@ -278,6 +281,141 @@ export function rememberShared(
     if ((await result(settings.get("active"))) === id)
       settings.delete("active");
   });
+}
+
+// Keep the destination hidden and read-only until the server confirms
+// that the old URL is retired. A failed write here never ends sharing.
+export type LocalMove = { from: string; email: string; to: string };
+export function stageLocal(
+  move: LocalMove,
+  model: Model,
+  history: { entry: Version; model: Model }[],
+) {
+  const { from, email, to } = move;
+  return transaction(
+    "readwrite",
+    async (projects, models, _settings, versions, bodies) => {
+      projects.add({
+        ...summarize({ id: to, revision: 1 }, model, Date.now()),
+        shared: true,
+        returning: { from, email },
+      });
+      models.add(model, to);
+      for (const { entry, model: snapshot } of history) {
+        // Never overwrite a prior local version, even across two attempts.
+        const id = uid();
+        versions.add({ ...entry, id, projectId: to });
+        bodies.add(snapshot, id);
+      }
+    },
+    { durability: "strict" },
+  );
+}
+
+export function pendingMoves(
+  email: string,
+  from?: string,
+): Promise<LocalMove[]> {
+  return transaction("readonly", async (projects) =>
+    (await result<ProjectInfo[]>(projects.getAll())).flatMap((p) =>
+      p.returning?.email === email && (!from || p.returning.from === from)
+        ? [{ ...p.returning, to: p.id }]
+        : [],
+    ),
+  );
+}
+
+// Only send IDs that have already been shared by this account. Private
+// models and the IDs of unpublished moves never go into library requests.
+export function sharedIds(email: string) {
+  return transaction("readonly", async (projects) => {
+    const ids = new Set<string>();
+    for (const p of await result<ProjectInfo[]>(projects.getAll())) {
+      if (!p.shared) continue;
+      if (p.returning?.email === email) ids.add(p.returning.from);
+      else if (p.sharedBy === email) ids.add(p.id);
+    }
+    return [...ids];
+  });
+}
+
+export async function forgetDeleted(ids: string[]) {
+  if (!ids.length) return;
+  const deleted = new Set(ids);
+  await transaction(
+    "readwrite",
+    async (projects, models, settings, versions, bodies) => {
+      const active = await result(settings.get("active"));
+      for (const p of await result<ProjectInfo[]>(projects.getAll())) {
+        if (!p.shared || !deleted.has(p.returning?.from ?? p.id)) continue;
+        await eraseProject(p.id, projects, models, versions, bodies);
+        if (active === p.id) settings.delete("active");
+      }
+    },
+  );
+  for (const id of ids) {
+    try {
+      localStorage.removeItem("objectify.viewport." + id);
+      if (sessionStorage.getItem(tabKey) === id)
+        sessionStorage.removeItem(tabKey);
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith("objectify.waiting." + id + "."))
+          sessionStorage.removeItem(key);
+      if (JSON.parse(sessionStorage.getItem(pendingKey) ?? "null")?.id === id)
+        sessionStorage.removeItem(pendingKey);
+    } catch {
+      /* Optional storage. */
+    }
+  }
+}
+
+async function eraseProject(
+  id: string,
+  projects: IDBObjectStore,
+  models: IDBObjectStore,
+  versions: IDBObjectStore,
+  bodies: IDBObjectStore,
+) {
+  for (const v of await versionsFor(versions, id)) {
+    versions.delete(v.id);
+    bodies.delete(v.id);
+  }
+  projects.delete(id);
+  models.delete(id);
+}
+
+export async function finishMove(
+  { from, email, to }: LocalMove,
+  moved: boolean,
+  activate: boolean,
+) {
+  await transaction(
+    "readwrite",
+    async (projects, models, settings, versions, bodies) => {
+      const target: ProjectInfo | undefined = await result(projects.get(to));
+      if (!target?.returning) {
+        if (moved && !target) throw new ProjectConflict();
+        return;
+      }
+      if (target.returning.from !== from || target.returning.email !== email)
+        throw new ProjectConflict();
+      if (!moved) {
+        await eraseProject(to, projects, models, versions, bodies);
+        return;
+      }
+      const prior: ProjectInfo | undefined = await result(projects.get(from));
+      if (prior?.shared && prior.sharedBy === email) {
+        for (const version of await versionsFor(versions, from))
+          versions.put({ ...version, projectId: to });
+        projects.delete(from);
+      }
+      delete target.returning;
+      delete target.shared;
+      projects.put(target);
+      if (activate) settings.put(to, "active");
+    },
+  );
+  if (moved && activate) remember(to);
 }
 
 export async function openProject(id: string) {
@@ -528,12 +666,7 @@ export async function deleteProject(ref: ProjectRef) {
     "readwrite",
     async (projects, models, settings, versions, bodies) => {
       await checkRevision(projects, ref);
-      for (const v of await versionsFor(versions, ref.id)) {
-        versions.delete(v.id);
-        bodies.delete(v.id);
-      }
-      projects.delete(ref.id);
-      models.delete(ref.id);
+      await eraseProject(ref.id, projects, models, versions, bodies);
       if ((await result(settings.get("active"))) === ref.id) {
         const next = (await result<ProjectInfo[]>(projects.getAll()))
           .filter((p) => !p.shared)

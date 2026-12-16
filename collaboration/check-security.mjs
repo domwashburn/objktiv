@@ -325,6 +325,43 @@ try {
   const denied = frame(edit, (m) => m.type === "role");
   write(edit, 3, "Edited", "Blocked");
   assert.equal((await denied).role, "viewer");
+  const client = randomUUID();
+  const read = { id, client, as: reader, revision: 3 };
+  const view = await (await post(b, "sync", read, guest)).json();
+  assert.equal(view.frames[0].role, "viewer");
+  assert.equal(
+    view.frames.some((f) => f.type === "people"),
+    false,
+  );
+  assert.equal(
+    (
+      await post(
+        a,
+        "sync",
+        {
+          ...read,
+          tx: randomUUID(),
+          stamp: view.stamp,
+          role: "owner",
+          ops: [{ path: ["title"], before: "Edited", value: "Forbidden" }],
+        },
+        guest,
+      )
+    ).status,
+    403,
+  );
+  assert.equal((await post(b, "sync", read, admin)).status, 401);
+  assert.equal(
+    (
+      await post(
+        b,
+        "unshare",
+        { id, as: reader, revision: 3, to: randomUUID() },
+        guest,
+      )
+    ).status,
+    403,
+  );
   const closed = once(edit, "close");
   assert.equal(
     (await post(a, "remove", { id, email: reader }, admin)).status,
@@ -333,6 +370,85 @@ try {
   assert.equal((await closed)[0], 4403);
   assert.equal((await post(b, "access", { id }, guest)).status, 403);
   assert.equal((await stores[0].load(id)).model.title, "Edited");
+  // Keep the first model open for the logout test. Retire another model
+  // while both transports are connected to a different worker.
+  const other = randomUUID(),
+    to = randomUUID();
+  assert.equal(
+    (await post(a, "create", { id: other, model }, admin)).status,
+    200,
+  );
+  assert.equal(
+    (
+      await post(
+        a,
+        "invite",
+        { id: other, email: reader, role: "editor" },
+        admin,
+      )
+    ).status,
+    200,
+  );
+  const peer = new WebSocket(
+    b.origin.replace("http:", "ws:") + "/live/" + other,
+    {
+      origin: b.origin,
+      headers: { Cookie: guest },
+    },
+  );
+  sockets.push(peer);
+  await frame(peer, (m) => m.type === "snapshot");
+  const update = { id: other, as: owner, revision: 1, to };
+  const prepare = async () =>
+    (await (await post(a, "prepare-local", update, admin)).json()).stamp;
+  const stale = await prepare();
+  assert.equal(
+    (
+      await post(
+        b,
+        "save-version",
+        { id: other, revision: 1, details: { name: "V1", note: "" } },
+        guest,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await post(a, "unshare", { ...update, stamp: stale }, admin)).status,
+    409,
+  );
+  const stamp = await prepare();
+  const watch = {
+    ...read,
+    id: other,
+    client: randomUUID(),
+    revision: 1,
+    role: "editor",
+  };
+  const initial = await (await post(b, "sync", watch, guest)).json();
+  const pending = post(b, "sync", { ...watch, stamp: initial.stamp }, guest);
+  const stopped = once(peer, "close");
+  assert.equal(
+    (await post(a, "unshare", { ...update, stamp }, admin)).status,
+    200,
+  );
+  assert.equal((await pending).status, 403);
+  assert.equal((await stopped)[0], 4403);
+  assert.equal(
+    (await (await post(b, "move-status", update, admin)).json()).moved,
+    true,
+  );
+  assert.equal(
+    (
+      await (
+        await post(b, "move-status", { ...update, as: reader }, guest)
+      ).json()
+    ).moved,
+    false,
+  );
+  assert.equal((await post(a, "access", { id: other }, admin)).status, 403);
+  assert.equal((await post(b, "versions", { id: other }, guest)).status, 403);
+  assert.equal((await post(a, "access", { id }, admin)).status, 200);
   const signedOut = once(live, "close");
   assert.equal((await post(b, "logout", {}, admin)).status, 200);
   assert.equal((await signedOut)[0], 4403);

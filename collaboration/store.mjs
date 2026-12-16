@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { applyChanges } from "../changes.ts";
 import { validate, sameJSON } from "../modelSchema.ts";
 
@@ -56,6 +56,13 @@ export function storage(db) {
     );
   async function access(id, email, ownerOnly = false) {
     const p = await meta(id);
+    if (p?.revision === 0 && (await deleted([id])).length)
+      throw new Problem(410, "This shared model was deleted.");
+    requireThat(
+      p?.revision !== 0,
+      403,
+      "Sharing stopped. This link is no longer active.",
+    );
     const role = p?.owner === email ? "owner" : (await member(id, email))?.role;
     requireThat(
       p && role && (!ownerOnly || role === "owner"),
@@ -95,6 +102,55 @@ export function storage(db) {
         "SELECT email, joined, role FROM members WHERE project=? ORDER BY email",
       ).all(id),
     };
+  }
+  const versions = (id) =>
+    sql(
+      "SELECT id,projectId,revision,kind,name,note,createdAt FROM versions WHERE projectId=? ORDER BY createdAt DESC,revision DESC,id",
+    ).all(id);
+  const digest = (data) =>
+    createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  async function manifest(id, revision) {
+    const entries = await versions(id);
+    return { entries, stamp: digest([id, revision, entries]) };
+  }
+  // A random destination ID lets only the transferring browser confirm a
+  // lost response. Retire the old URL permanently without DELETE on projects.
+  async function moved(id, email, to) {
+    const row = await sql(
+      "SELECT creation FROM projects WHERE id=? AND revision=0",
+    ).get(id);
+    return row?.creation === digest([id, email, to]);
+  }
+  async function deleted(ids) {
+    if (!ids.length) return [];
+    const slots = ids.map(() => "?").join(",");
+    const rows = await sql(
+      "SELECT id FROM projects WHERE revision=0 AND creation='deleted' AND id IN (" +
+        slots +
+        ")",
+    ).all(...ids);
+    return rows.map((row) => row.id);
+  }
+  async function unshare(id, email, { to, revision, stamp }) {
+    const project = await access(id, email, true);
+    requireThat(
+      project.revision === revision &&
+        (await manifest(id, revision)).stamp === stamp,
+      409,
+      "The model or its versions changed. Sharing is still on. Review the latest changes and try again.",
+    );
+    await retire(id, digest([id, email, to]));
+  }
+  async function retire(id, receipt) {
+    // This runs inside the same per-project transaction as the access and
+    // revision checks. Leave no model, members, identity or history behind.
+    await sql("DELETE FROM presence WHERE project=?").run(id);
+    await sql("DELETE FROM members WHERE project=?").run(id);
+    await sql("DELETE FROM edits WHERE project=?").run(id);
+    await sql("DELETE FROM versions WHERE projectId=?").run(id);
+    await sql(
+      "UPDATE projects SET owner='', title='', revision=0, model='', updated=0, checkpoint=0, creation=? WHERE id=?",
+    ).run(receipt, id);
   }
   async function transfer(id, email) {
     const p = await meta(id);
@@ -233,6 +289,12 @@ export function storage(db) {
     create,
     load,
     members,
+    versions,
+    manifest,
+    moved,
+    unshare,
+    retire,
+    deleted,
     transfer,
     snapshot,
     commit,

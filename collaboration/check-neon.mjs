@@ -3,12 +3,14 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { exploreSample } from "../sample.mjs";
+import { checkMove } from "./check-move.mjs";
 import { application } from "./app.mjs";
 import { sqlite } from "./sqlite.mjs";
+import { temporaryDatabase, testStore } from "./test-db.mjs";
 import { siteFiles, appRoute } from "./security.mjs";
 import { neonOtp } from "./neon-otp.mjs";
 
-// Run an actual browser flow with an in-memory store and a synthetic email
+// Run an actual browser flow with a disposable store and a synthetic email
 // service. The test never contacts a Neon project, SMTP server or mailbox.
 const origin =
   "http://127.0.0.1:" + (24000 + Math.floor(Math.random() * 15000));
@@ -19,7 +21,9 @@ const owner = "creator@example.test",
 process.env.OBJECTIFY_BETA_ADMIN = owner;
 process.env.SMTP_URL = "";
 const files = siteFiles("dist-live");
-const store = sqlite(":memory:");
+let shell = "initial";
+const drop = process.env.OBJECTIFY_TEST_SOCKET && (await temporaryDatabase());
+const store = drop ? testStore() : sqlite(":memory:");
 const { server, account, shutdown } = application({
   store,
   origin,
@@ -27,6 +31,7 @@ const { server, account, shutdown } = application({
   serve(req, res, path) {
     const asset = appRoute.test(path) ? "/index.html" : path;
     if (!files.has(asset)) return res.writeHead(404).end();
+    if (asset === "/index.html") res.setHeader("X-Test-Shell", shell);
     res.setHeader(
       "Content-Type",
       {
@@ -128,8 +133,31 @@ try {
   });
   a.setDefaultTimeout(8000);
   await a.goto(origin);
+  await a.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  shell = "current";
   await exploreSample(a);
   await a.getByText("Saved locally", { exact: true }).waitFor();
+  await click(a, "File management");
+  await click(a, "Save version");
+  await a.getByLabel("Version name").fill("Before sharing");
+  await click(a, "Save version");
+  await a.getByRole("button", { name: "View history" }).waitFor();
+  // First simulate a stalled upgrade, then an immediate refusal on later visits.
+  await a.addInitScript(() => {
+    window.WebSocket = class {
+      constructor() {
+        if (sessionStorage.getItem("stalled"))
+          throw new Error("Upgrade blocked");
+        sessionStorage.setItem("stalled", "yes");
+        this.readyState = 0;
+      }
+      close() {
+        this.readyState = 3;
+      }
+    };
+  });
   await click(a, "Share");
   await signin(a, owner);
   await click(a, "Start sharing");
@@ -149,16 +177,39 @@ try {
   await stranger.goto(link);
   await signin(stranger, "unknown@example.test");
   await expect(stranger.getByRole("alert")).toContainText("invited");
-  const b = await browser.newPage();
+  const b = await (await browser.newContext()).newPage();
   await b.goto(link);
   await signin(b, viewer);
   await expect(b.getByText("View only", { exact: true })).toBeVisible();
+  const viewId = link.split("/").pop();
+  for (const action of ["download", "people", "prepare-local"])
+    expect(
+      (
+        await b.request.post(origin + "/api/" + action, {
+          data: { id: viewId, as: viewer },
+          headers: { Origin: origin },
+        })
+      ).status(),
+    ).toBe(403);
+  const viewerLibrary = await b.context().newPage();
+  await viewerLibrary.goto(origin + "/?projects=1");
+  await click(viewerLibrary, "Actions for shared File management");
+  await expect(
+    viewerLibrary.getByRole("button", { name: "Copy link" }),
+  ).toBeVisible();
+  await expect(
+    viewerLibrary.getByRole("button", {
+      name: /^(Manage collaborators|Unshare and make local|Download .ooux|Export CSV|Delete)$/,
+    }),
+  ).toHaveCount(0);
+  await viewerLibrary.close();
   await click(a, "Manage " + viewer);
   await click(a, "Remove");
   await click(a, "Remove access");
   await expect(b.getByRole("alert")).toContainText("Access removed");
   expect(sent).toEqual([owner, owner, "unknown@example.test", viewer]);
   expect(account.inbox()).toEqual([]);
+  await checkMove({ a, b, origin, store, owner, viewer, link, click });
   // Sign in directly without making a project or granting creator access.
   const guest = await browser.newPage();
   guest.setDefaultTimeout(8000);
@@ -237,6 +288,7 @@ try {
   await browser?.close();
   server.close();
   await shutdown();
-  store.close();
+  await store.close();
+  if (drop) await drop();
   globalThis.fetch = realFetch;
 }

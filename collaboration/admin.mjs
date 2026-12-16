@@ -66,7 +66,9 @@ export function administration(
           "SELECT count(DISTINCT email) AS n FROM sessions WHERE expires>?",
         ).get(Date.now())
       ).n,
-      shared: (await sql("SELECT count(*) AS n FROM projects").get()).n,
+      shared: (
+        await sql("SELECT count(*) AS n FROM projects WHERE revision>0").get()
+      ).n,
       connections: store.listen
         ? (
             await sql(`SELECT count(*) AS n FROM presence l JOIN sessions s ON l.session=s.hash JOIN projects p ON p.id=l.project

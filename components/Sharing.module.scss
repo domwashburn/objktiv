@@ -118,6 +118,10 @@ dialog.share.accountDialog {
     color: $ink;
     font-weight: 610;
   }
+  .subject {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
   form,
   label {
     display: grid;
@@ -164,6 +168,20 @@ dialog.share.accountDialog {
   }
   button.danger {
     background: #ab2a4d;
+    &:hover {
+      background: #8d1f3d;
+    }
+  }
+  button.makeLocal {
+    justify-self: start;
+    color: $ink;
+    padding: 7px 10px;
+    gap: 7px;
+    border: 1px solid $line;
+    border-radius: 8px;
+    &:hover {
+      background: $wash;
+    }
   }
   .caption,
   .person,

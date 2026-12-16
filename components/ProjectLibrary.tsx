@@ -6,6 +6,7 @@ import {
   Download,
   Ellipsis,
   File,
+  Link2,
   Monitor,
   Users,
   MonitorDown,
@@ -20,11 +21,14 @@ import type { Context } from "../main";
 import { download } from "../model";
 import { exportSnapshot } from "../ooux";
 import {
+  lastEmail,
   multiplayer,
   loginFlow,
   livePath,
   roleLabel,
   request,
+  SharedProject,
+  SharingError,
   type Identity,
   type LibraryEntry,
 } from "../multiplayer";
@@ -34,10 +38,12 @@ import {
   deleteProject,
   editProject,
   exportModel,
+  forgetDeleted,
   listProjects,
   openProject,
   ProjectConflict,
   resumeProject,
+  sharedIds,
   UpgradeBlocked,
   type ProjectInfo,
 } from "../projects";
@@ -48,6 +54,9 @@ import s from "./ProjectLibrary.module.scss";
 export const AccountDialog =
   multiplayer &&
   lazy(() => import("./Account").then((m) => ({ default: m.AccountDialog })));
+const LibrarySharing =
+  multiplayer &&
+  lazy(() => import("./Sharing").then((m) => ({ default: m.LibrarySharing })));
 
 export function Preview({
   info: { nodes, edges, frames = [] },
@@ -157,6 +166,9 @@ export function ProjectLibrary({ c }: { c: Context }) {
   const [projects, setProjects] = useState<ProjectInfo[]>();
   const [shared, setShared] = useState<LibraryEntry[]>([]);
   const [identity, identify] = useState<Identity>();
+  const [unavailable, setUnavailable] = useState(false);
+  const accountEmail =
+    identity?.email ?? (multiplayer ? lastEmail() : undefined);
   const [login, signIn] = useState(
     () =>
       loginFlow() === "projects" &&
@@ -165,7 +177,22 @@ export function ProjectLibrary({ c }: { c: Context }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [menu, setMenu] = useState<string>();
+  const [managing, manage] = useState<{
+    project: SharedProject;
+    title: string;
+    unshare: boolean;
+  }>();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2400);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const [action, setAction] = useState<Action>();
+  const [deleting, setDeleting] = useState<{
+    project: SharedProject;
+    item: LibraryEntry;
+  }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const active = c.autosave.ref.current;
@@ -181,13 +208,29 @@ export function ProjectLibrary({ c }: { c: Context }) {
         try {
           const user = await request<Identity>("session");
           identify(user);
-          if (user.email) void reportLocalCount(saved.length).catch(() => {});
-          setShared(
-            user.email
-              ? (await request<{ items: LibraryEntry[] }>("library")).items
-              : [],
-          );
+          setUnavailable(false);
+          if (!user.email) {
+            setShared([]);
+          } else {
+            const known = await sharedIds(user.email);
+            const data = await request<{
+              items: LibraryEntry[];
+              deleted: string[];
+            }>("library", {
+              as: user.email,
+              known: known.slice(0, 500),
+            });
+            setShared(data.items);
+            await forgetDeleted(data.deleted ?? []);
+            const { recoverMoves } = await import("../moveLocal");
+            const current = (await recoverMoves(user.email))
+              ? await listProjects()
+              : saved;
+            setProjects(current);
+            void reportLocalCount(current.length).catch(() => {});
+          }
         } catch {
+          setUnavailable(true);
           identify(undefined);
           setShared([]);
         }
@@ -205,9 +248,13 @@ export function ProjectLibrary({ c }: { c: Context }) {
       dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
     refresh();
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
     return () => {
       dialog.close();
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
     };
   }, []);
   async function run(task: () => Promise<void>) {
@@ -217,9 +264,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
       await task();
     } catch (err) {
       setError(
-        err instanceof ProjectConflict
-          ? "This project changed in another tab. Review the updated library and try again."
-          : "Couldn't finish that change. Check your browser storage and try again.",
+        err instanceof SharingError
+          ? err.message
+          : err instanceof ProjectConflict
+            ? "This project changed in another tab. Review the updated library and try again."
+            : "Couldn't finish that change. Check your browser storage and try again.",
       );
       await refresh();
     } finally {
@@ -233,6 +282,88 @@ export function ProjectLibrary({ c }: { c: Context }) {
         close();
       else c.openProject(selected);
     });
+  }
+  function sharedActions(item: LibraryEntry, email: string) {
+    const key = "shared-" + item.id;
+    const project =
+      item.id === c.room?.id && email === c.room.email
+        ? c.room
+        : new SharedProject(item.id, email);
+    const show = (unshare: boolean) =>
+      manage({ project, title: item.title, unshare });
+    const save = (csv: boolean) =>
+      run(async () => {
+        const { model } = await project.download();
+        if (csv) download(model);
+        else exportSnapshot(item.id, model);
+      });
+    return (
+      <>
+        <button
+          className={s.more}
+          aria-label={"Actions for shared " + item.title}
+          aria-expanded={menu === key}
+          disabled={busy}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenu(menu === key ? undefined : key);
+          }}
+        >
+          <Ellipsis />
+        </button>
+        {menu === key && (
+          <div className={s.menu + " " + s.sharedMenu}>
+            {item.role === "owner" && (
+              <button onClick={() => show(false)}>
+                <Users /> Manage collaborators
+              </button>
+            )}
+            <button
+              onClick={() =>
+                run(async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      location.origin + livePath(item.id),
+                    );
+                    setCopied(true);
+                  } catch {
+                    throw new SharingError(
+                      0,
+                      "Couldn’t copy the link. Allow clipboard access and try again.",
+                    );
+                  }
+                })
+              }
+            >
+              <Link2 /> Copy link
+            </button>
+            {item.role !== "viewer" && (
+              <>
+                <button onClick={() => save(false)}>
+                  <FileDown /> Download .ooux
+                </button>
+                <button onClick={() => save(true)}>
+                  <Download /> Export CSV
+                </button>
+              </>
+            )}
+            {item.role === "owner" && (
+              <>
+                <button onClick={() => show(true)}>
+                  <Monitor /> Unshare and make local
+                </button>
+                <button
+                  className={s.destructive}
+                  onClick={() => setDeleting({ item, project })}
+                >
+                  <Trash2 /> Delete
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </>
+    );
   }
   function change({ kind, info }: Action, name: string) {
     run(async () => {
@@ -291,7 +422,12 @@ export function ProjectLibrary({ c }: { c: Context }) {
         <div className={s.body}>
           <header>
             <h1 id="library-heading">Projects</h1>
-            {multiplayer && !identity?.email && (
+            {copied && (
+              <span role="status" className={s.copied}>
+                <Check /> Link copied
+              </span>
+            )}
+            {multiplayer && !accountEmail && (
               <button className={s.signIn} onClick={() => signIn(true)}>
                 Sign in
               </button>
@@ -361,6 +497,7 @@ export function ProjectLibrary({ c }: { c: Context }) {
                 <button
                   className={s.open}
                   aria-label={"Open shared " + item.title}
+                  disabled={busy}
                   onClick={() =>
                     item.id === c.room?.id
                       ? close()
@@ -385,6 +522,9 @@ export function ProjectLibrary({ c }: { c: Context }) {
                     {item.owner} · {modified(item.updatedAt)}
                   </small>
                 </button>
+                {multiplayer &&
+                  identity?.email &&
+                  sharedActions(item, identity.email)}
               </article>
             ))}
             {visible?.map((info) => (
@@ -460,7 +600,10 @@ export function ProjectLibrary({ c }: { c: Context }) {
                       <Download />
                       Export CSV
                     </button>
-                    <button onClick={() => setAction({ kind: "Delete", info })}>
+                    <button
+                      className={s.destructive}
+                      onClick={() => setAction({ kind: "Delete", info })}
+                    >
                       <Trash2 />
                       Delete
                     </button>
@@ -517,6 +660,11 @@ export function ProjectLibrary({ c }: { c: Context }) {
                       Sign out
                     </button>
                   </>
+                ) : accountEmail && unavailable ? (
+                  <>
+                    <Users />{" "}
+                    <span>{accountEmail} · Shared models unavailable</span>
+                  </>
                 ) : (
                   <>
                     <Monitor />
@@ -551,6 +699,63 @@ export function ProjectLibrary({ c }: { c: Context }) {
           </footer>
         </div>
       </dialog>
+      {deleting && (
+        <Dialog
+          title="Delete shared model?"
+          close={() => {
+            if (!busy) setDeleting(undefined);
+          }}
+        >
+          <p className={s.confirm}>
+            Delete <b>{deleting.item.title}</b> from the cloud and this browser?
+            This removes the model and all its versions, disconnects everyone
+            and disables the link. This can’t be undone.
+          </p>
+          <footer>
+            <button
+              data-default-focus
+              disabled={busy}
+              onClick={() => setDeleting(undefined)}
+            >
+              Cancel
+            </button>
+            <button
+              className={s.remove}
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const { item, project } = deleting;
+                  try {
+                    await project.call("delete", {
+                      confirm: true,
+                      revision: item.revision,
+                    });
+                    await forgetDeleted([item.id]);
+                    if (item.id === c.room?.id)
+                      location.replace("/?projects=1");
+                    else await refresh();
+                  } finally {
+                    setDeleting(undefined);
+                  }
+                })
+              }
+            >
+              {busy ? "Deleting…" : "Delete everywhere"}
+            </button>
+          </footer>
+        </Dialog>
+      )}
+      {LibrarySharing && managing && (
+        <Suspense fallback={null}>
+          <LibrarySharing
+            {...managing}
+            close={() => {
+              manage(undefined);
+              void refresh();
+            }}
+          />
+        </Suspense>
+      )}
       {AccountDialog && login && (
         <Suspense fallback={null}>
           <AccountDialog

@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { applyChanges, ConcurrentEdit } from "../changes.ts";
 import { requireThat, Problem, checked, maxBytes } from "./store.mjs";
 
@@ -18,9 +18,21 @@ export function realtime({ server, store, account, sameSite, uuid }) {
     perMessageDeflate: false,
   });
   const rooms = new Map();
+  const waiting = new Map();
   let unlisten;
-  function disconnect(test, reason) {
-    for (const ws of sockets.clients) if (test(ws)) ws.close(4403, reason);
+  let idle;
+  function stopListening() {
+    if (sockets.clients.size || waiting.size) return;
+    unlisten?.();
+    unlisten = undefined;
+  }
+  function wake(id, notice) {
+    for (const waiter of waiting.values())
+      if (!id || waiter.id === id) waiter.finish(notice);
+  }
+  function disconnect(test, reason, code = 4403) {
+    for (const ws of sockets.clients) if (test(ws)) ws.close(code, reason);
+    for (const waiter of waiting.values()) if (test(waiter)) waiter.finish();
   }
 
   // Process events in order on this worker. The database lock orders commits
@@ -57,6 +69,14 @@ export function realtime({ server, store, account, sameSite, uuid }) {
       Date.now(),
     );
 
+  async function people(id, rows) {
+    const active = (rows ?? (await authorized(id))).filter((row) => row.role);
+    return {
+      ...(await store.members(id)),
+      online: [...new Set(active.map((row) => row.email))].sort(),
+    };
+  }
+
   // Even notifications that arrive after a missed revocation are harmless.
   // Only a currently authenticated member gets frames, including on reconnect.
   async function sync(room, versions = false) {
@@ -71,16 +91,7 @@ export function realtime({ server, store, account, sameSite, uuid }) {
         room.doc,
         members[0].revision,
       );
-      const people = await store.members(id);
-      return {
-        rows,
-        doc,
-        ops,
-        people: {
-          ...people,
-          online: [...new Set(members.map((row) => row.email))],
-        },
-      };
+      return { rows, doc, ops, people: await people(id, members) };
     }, id);
     room.doc = state.doc;
     for (const ws of room.peers) {
@@ -122,21 +133,185 @@ export function realtime({ server, store, account, sameSite, uuid }) {
     }
   }
   function refresh(notice) {
-    if (notice === "sessions")
+    if (notice === "sessions") {
+      wake();
       return Promise.all(
         [...rooms.values()].map((room) => enqueue(room, () => sync(room))),
       );
+    }
+    if (notice.startsWith("deleted:")) {
+      const id = notice.slice(8);
+      disconnect(
+        (peer) => peer.id === id,
+        "This shared model was deleted.",
+        4410,
+      );
+      return;
+    }
+    if (notice.startsWith("closed:")) {
+      const id = notice.slice(7);
+      disconnect(
+        (peer) => peer.id === id,
+        "Sharing stopped. This link is no longer active.",
+      );
+      return;
+    }
     const versions = notice.startsWith("versions:");
-    const room = rooms.get(versions ? notice.slice(9) : notice);
+    const id = versions ? notice.slice(9) : notice;
+    wake(id, notice);
+    const room = rooms.get(id);
     if (room) return enqueue(room, () => sync(room, versions));
   }
   function listen() {
+    clearTimeout(idle);
     if (unlisten || !store.listen) return;
     unlisten = store.listen(refresh, () => {
       unlisten = undefined;
       // Reconnect from a new, authorized snapshot if the notification stream fails.
       for (const ws of sockets.clients) ws.terminate();
+      wake();
     });
+  }
+
+  async function commit(id, doc, ops) {
+    requireThat(Array.isArray(ops) && ops.length);
+    const next = applyChanges(doc.model, ops);
+    if (next === doc.model) return;
+    checked(id, next);
+    const accepted = await store.commit(id, doc, next, ops);
+    await store.signal?.(id);
+    return accepted;
+  }
+
+  // WebSocket upgrades can be blocked while ordinary HTTPS still works.
+  // Wait for the same notifications without holding a database transaction.
+  // Recheck the session and role under the project lock after every wake.
+  async function poll(req, res, body, user) {
+    const { id, client, revision, ops, tx, stamp } = body;
+    requireThat(
+      body.as === user.email &&
+        typeof client === "string" &&
+        uuid.test(client) &&
+        Number.isSafeInteger(revision) &&
+        revision >= 0,
+    );
+    const key =
+      "http:" +
+      createHash("sha256")
+        .update(user.hash + id + client)
+        .digest("hex");
+    if (body.leave === true) {
+      if ((await sql("DELETE FROM presence WHERE id=?").run(key)).changes) {
+        await store.signal?.(id);
+        await refresh(id);
+      }
+      return {};
+    }
+    if (ops !== undefined) requireThat(typeof tx === "string" && uuid.test(tx));
+    const read = async () => {
+      const current = await account.identify(req);
+      requireThat(current.email === user.email, 401, "Sign in again.");
+      const project = await store.access(id, user.email);
+      const { role } = project;
+      const frames = [];
+      const now = Date.now();
+      const joined = !(
+        await sql("UPDATE presence SET expires=? WHERE id=? AND expires>?").run(
+          now + ttl,
+          key,
+          now,
+        )
+      ).changes;
+      if (joined) {
+        await join(id, key, user);
+      }
+      let edited = false;
+      if (ops !== undefined) {
+        requireThat(
+          role !== "viewer",
+          403,
+          "You have view-only access to this model.",
+        );
+        if (revision === project.revision) {
+          try {
+            const next = await commit(id, await store.load(id), ops);
+            if (next) {
+              edited = true;
+              frames.push({ type: "edit", ops, revision: next.revision, tx });
+            }
+          } catch (e) {
+            if (e instanceof ConcurrentEdit)
+              throw new Problem(409, "This change could not be applied.");
+            throw e;
+          }
+        }
+      }
+      if (
+        !edited &&
+        (revision !== project.revision || body.role !== role || !stamp)
+      ) {
+        const patch =
+          stamp &&
+          revision + 1 === project.revision &&
+          body.role === role &&
+          (await sql(
+            "SELECT ops FROM edits WHERE project=? AND revision=?",
+          ).get(id, project.revision));
+        if (patch)
+          frames.push({
+            type: "edit",
+            ops: JSON.parse(patch.ops),
+            revision: project.revision,
+            tx: randomUUID(),
+          });
+        else
+          frames.push({
+            type: "snapshot",
+            role,
+            email: user.email,
+            ...(await store.load(id)),
+          });
+      }
+      if (ops !== undefined && !edited) frames.push({ type: "retry" });
+      const roster = role === "viewer" ? null : await people(id);
+      const tag = createHash("sha256")
+        .update(JSON.stringify([roster, role, project.checkpoint]))
+        .digest("hex");
+      if (roster && tag !== stamp) frames.push({ type: "people", ...roster });
+      return { frames, stamp: tag, changed: joined || edited };
+    };
+    let finish;
+    const event = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const waiter = { ...user, id, finish };
+    waiting.get(key)?.finish();
+    waiting.set(key, waiter);
+    const ended = () => finish();
+    res.once("close", ended);
+    const timeout = setTimeout(ended, 11000);
+    listen();
+    try {
+      let result = await store.write(read, id);
+      if (!result.frames.length && result.stamp === stamp && !res.destroyed) {
+        const notice = await event;
+        if (res.destroyed) return {};
+        result = await store.write(read, id);
+        if (notice === "versions:" + id)
+          result.frames.push({ type: "versions" });
+      }
+      if (result.changed) await refresh(id);
+      return { frames: result.frames, stamp: result.stamp };
+    } finally {
+      clearTimeout(timeout);
+      res.off("close", ended);
+      if (waiting.get(key) === waiter) waiting.delete(key);
+      if (!waiting.size && !sockets.clients.size && unlisten) {
+        clearTimeout(idle);
+        idle = setTimeout(stopListening, 3000);
+        idle.unref();
+      }
+    }
   }
 
   async function edit(room, ws, raw) {
@@ -162,11 +337,8 @@ export function realtime({ server, store, account, sameSite, uuid }) {
           return { message: { type: "role", role: "viewer" } };
         if (revision !== member.revision) return { message: { type: "retry" } };
         const doc = await document(room, revision);
-        const next = applyChanges(doc.model, ops);
-        if (next === doc.model) return { message: { type: "retry" } };
-        checked(id, next);
-        const accepted = await store.commit(id, doc, next, ops);
-        await store.signal?.(id);
+        const accepted = await commit(id, doc, ops);
+        if (!accepted) return { message: { type: "retry" } };
         return { doc: accepted, peers };
       }, id);
       if (message) {
@@ -174,6 +346,7 @@ export function realtime({ server, store, account, sameSite, uuid }) {
         return emit(ws, message);
       }
       room.doc = doc;
+      wake(id);
       // Acknowledge only committed changes. Lagging clients get a fresh
       // snapshot instead of an out-of-order patch.
       let behind = false;
@@ -208,6 +381,23 @@ export function realtime({ server, store, account, sameSite, uuid }) {
       });
     }
   }
+  async function join(id, key, user) {
+    await sql("DELETE FROM presence WHERE expires<=?").run(Date.now());
+    const { n } = await sql(
+      "SELECT count(*) AS n FROM presence WHERE session=?",
+    ).get(user.hash);
+    requireThat(n < 12, 429, "Close another shared tab before joining.");
+    await sql("INSERT INTO presence VALUES(?,?,?,?)").run(
+      key,
+      id,
+      user.hash,
+      Date.now() + ttl,
+    );
+    await sql(
+      "UPDATE members SET joined=? WHERE project=? AND email=? AND joined IS NULL",
+    ).run(Date.now(), id, user.email);
+    await store.signal?.(id);
+  }
   function connect(ws, id, user) {
     const room = rooms.get(id) ?? {
       id,
@@ -226,12 +416,10 @@ export function realtime({ server, store, account, sameSite, uuid }) {
         room.peers.delete(ws);
         if (--room.connections === 0 && rooms.get(id) === room)
           rooms.delete(id);
-        if (!sockets.clients.size) {
-          unlisten?.();
-          unlisten = undefined;
-        }
+        stopListening();
         await sql("DELETE FROM presence WHERE id=?").run(ws.key);
         await store.signal?.(id);
+        wake(id);
         await sync(room);
       });
     });
@@ -257,22 +445,9 @@ export function realtime({ server, store, account, sameSite, uuid }) {
         if (ws.readyState !== WebSocket.OPEN) return;
         await store.write(async () => {
           await store.access(id, user.email);
-          await sql("DELETE FROM presence WHERE expires<=?").run(Date.now());
-          const { n } = await sql(
-            "SELECT count(*) AS n FROM presence WHERE session=?",
-          ).get(user.hash);
-          requireThat(n < 12, 429);
-          await sql("INSERT INTO presence VALUES(?,?,?,?)").run(
-            ws.key,
-            id,
-            user.hash,
-            Date.now() + ttl,
-          );
-          await sql(
-            "UPDATE members SET joined=? WHERE project=? AND email=? AND joined IS NULL",
-          ).run(Date.now(), id, user.email);
-          await store.signal?.(id);
+          await join(id, ws.key, user);
         }, id);
+        wake(id);
         room.peers.add(ws);
         await sync(room);
       },
@@ -324,6 +499,8 @@ export function realtime({ server, store, account, sameSite, uuid }) {
   });
   async function shutdown() {
     clearInterval(pulse);
+    clearTimeout(idle);
+    wake();
     unlisten?.();
     unlisten = undefined;
     const active = [...sockets.clients];
@@ -337,5 +514,5 @@ export function realtime({ server, store, account, sameSite, uuid }) {
       }),
     );
   }
-  return { sockets, disconnect, refresh, shutdown };
+  return { sockets, disconnect, refresh, shutdown, poll, people };
 }
