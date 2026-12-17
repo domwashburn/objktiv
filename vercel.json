@@ -147,7 +147,7 @@
   "functions": {
     "api/server.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{changes.ts,modelSchema.ts,collaboration/countRanges.ts}"
+      "includeFiles": "{changes.ts,modelSchema.ts,identity.ts,collaboration/countRanges.ts}"
     }
   }
 }

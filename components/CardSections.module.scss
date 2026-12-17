@@ -462,3 +462,17 @@
     font-size: 13px;
   }
 }
+.groups.groups[inert] {
+  .plus,
+  .grip,
+  .manage,
+  .assign,
+  button.empty,
+  [data-request-removal] {
+    // Keep the same measured row and card heights on every client.
+    visibility: hidden;
+  }
+  button {
+    pointer-events: none;
+  }
+}

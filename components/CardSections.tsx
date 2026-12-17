@@ -95,16 +95,32 @@ type Props = {
   c: Context;
   o: Obj;
   active?: string;
+  previewText?: { field: string; text: string };
   input: (field: "actions" | "views" | "access") => ReactNode;
   request: (r: GrantRequest) => void;
   measure: (id: string, height: number) => void;
 };
 
-export function CardSections({ c, o, active, input, request, measure }: Props) {
+export function CardSections({
+  c,
+  o,
+  active,
+  input,
+  request,
+  measure,
+  previewText,
+}: Props) {
   const node = useRef<HTMLDivElement>(null);
-  const [opened, setOpen] = useState(
+  const [localOpen, setOpen] = useState(
     () => c.session.cardSections.get(o.id) ?? new Set<string>(),
   );
+  const opened = c.room
+    ? new Set(
+        Object.keys(o.openSections ?? {}).filter(
+          (k) => o.openSections?.[k as Group],
+        ),
+      )
+    : localOpen;
   const [adding, add] = useState<"actions" | "views">();
   const t = c.m.tables!;
   const order = t.cardOrder?.[o.id];
@@ -132,6 +148,11 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
     return () => observer.disconnect();
   }, [expanded, o.id, measure]);
   function toggle(group: Group, open: boolean) {
+    if (c.room) {
+      if (!c.readOnly && !!o.openSections?.[group] !== open)
+        c.patch(o.id, { openSections: { ...o.openSections, [group]: open } });
+      return;
+    }
     const next = new Set(opened);
     if (open) next.add(group);
     else next.delete(group);
@@ -171,7 +192,10 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
             <small>{names.length}</small>
           </button>
           <span className={s.summary} data-field={field} title={summary}>
-            {!open && summary}
+            {previewText &&
+            (previewText.field === field || previewText.field === noun)
+              ? previewText.text
+              : !open && summary}
           </span>
           <button
             className={s.plus + " nodrag"}
@@ -522,10 +546,15 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
     );
   }
   return (
-    <div className={s.groups} ref={node}>
+    <div className={s.groups} ref={node} inert={c.readOnly}>
       <Structure
         only="fields"
+        attributePreview={
+          previewText?.field === "attribute" ? previewText.text : undefined
+        }
         cardMode
+        shared={!!c.room}
+        readOnly={c.readOnly}
         model={c.m}
         o={o}
         change={c.update}
@@ -538,6 +567,8 @@ export function CardSections({ c, o, active, input, request, measure }: Props) {
       <Structure
         only="related"
         cardMode
+        shared={!!c.room}
+        readOnly={c.readOnly}
         model={c.m}
         o={o}
         change={c.update}

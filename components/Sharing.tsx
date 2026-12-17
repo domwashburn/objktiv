@@ -1,3 +1,4 @@
+import { identityColors } from "../identity";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -151,6 +152,7 @@ function Manage({
     { email: owner, joined: 1, role: "owner" as const },
     ...members,
   ];
+  const colors = live.colors ?? identityColors(list.map((p) => p.email));
   const changeRole = (email: string, role: InviteRole) =>
     run(async () => {
       setStatus("");
@@ -322,6 +324,7 @@ function Manage({
             <div key={person.email}>
               <div className={s.person}>
                 <Avatar
+                  color={colors[person.email]}
                   email={person.email}
                   online={online.includes(person.email)}
                 />

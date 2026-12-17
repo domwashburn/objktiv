@@ -44,7 +44,10 @@ export function Structure(
   props: Props & {
     children?: ReactNode;
     cardMode?: boolean;
+    shared?: boolean;
+    readOnly?: boolean;
     only?: "fields" | "related";
+    attributePreview?: string;
     linkedEditor?: {
       connect: (close: () => void) => ReactNode;
       rows: (links: Link[]) => ReactNode;
@@ -56,10 +59,22 @@ export function Structure(
   const [editing, edit] = useState<AttributeEdit>();
   const [rename, setRename] = useState<LocalObject>();
   const [connecting, setConnecting] = useState(false);
-  const [shown, show] = useState({
+  const [localShown, setShown] = useState({
     fields: !!linkedEditor,
     related: !!linkedEditor,
   });
+  const shown = props.shared
+    ? { fields: !!o.openSections?.fields, related: !!o.openSections?.related }
+    : localShown;
+  function show(next: typeof localShown) {
+    if (props.shared)
+      change(
+        patchObject(model, o.id, {
+          openSections: { ...o.openSections, ...next },
+        }),
+      );
+    else setShown(next);
+  }
   const links =
     only === "fields"
       ? []
@@ -137,7 +152,9 @@ export function Structure(
               <small>{names.length}</small>
             </button>
             <span className={card.summary} title={names.join(", ")}>
-              {!shown[id] && names.join(", ")}
+              {!related && props.attributePreview !== undefined
+                ? props.attributePreview
+                : !shown[id] && names.join(", ")}
             </span>
             <button
               className={card.plus + " nodrag"}
@@ -226,7 +243,7 @@ export function Structure(
                           >
                             {x.name}
                           </button>
-                          {cardExists ? (
+                          {cardExists && !props.readOnly ? (
                             <button
                               className={s.linkCard}
                               onClick={() => open({ kind: "link", local: x })}
@@ -235,7 +252,7 @@ export function Structure(
                             </button>
                           ) : (
                             <small title={"Used by " + ownerNames(owners)}>
-                              No card
+                              {cardExists ? "" : "No card"}
                             </small>
                           )}
                         </>
@@ -345,7 +362,11 @@ export function Structure(
                   })}
                 {!linkedEditor && !names.length && (
                   <li>
-                    <button onClick={add}>Add a related object…</button>
+                    {props.readOnly ? (
+                      <span>No related objects</span>
+                    ) : (
+                      <button onClick={add}>Add a related object…</button>
+                    )}
                   </li>
                 )}
               </ul>

@@ -1,6 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
-import { randomUUID } from "node:crypto";
+import {
+  randomUUID,
+  randomBytes,
+  createCipheriv,
+  createDecipheriv,
+  hkdfSync,
+} from "node:crypto";
 import { storage } from "./store.mjs";
 
 // Parse only the connection fields we use. URL options cannot turn off TLS,
@@ -53,6 +59,28 @@ function rowNames(row) {
 export function postgres(options, direct) {
   const context = new AsyncLocalStorage();
   const instance = randomUUID() + "/";
+  // The local socket test database has no password and a random database name.
+  const key = hkdfSync(
+    "sha256",
+    options.password ?? options.database,
+    options.database,
+    "objectify-activity-v1",
+    32,
+  );
+  async function broadcast(event) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    const body = Buffer.concat([
+      iv,
+      cipher.update(JSON.stringify({ instance, event, at: Date.now() })),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]);
+    if (body.length < 5900)
+      await pool.query("SELECT pg_notify('objectify_activity',$1)", [
+        body.toString("base64"),
+      ]);
+  }
   const config = {
     ...options,
     connectionTimeoutMillis: 6000,
@@ -108,7 +136,7 @@ export function postgres(options, direct) {
 
   // PgBouncer cannot hold LISTEN subscriptions. Keep one direct connection
   // only while this worker has sockets. The channel carries no document data.
-  function listen(onChange, lost) {
+  function listen(onChange, lost, activity) {
     const client = new pg.Client({ ...config, ...direct });
     let closed = false;
     const stop = () => {
@@ -123,7 +151,30 @@ export function postgres(options, direct) {
     }
     client.on("error", reset);
     client.on("end", reset);
-    client.on("notification", ({ payload }) => {
+    client.on("notification", ({ payload, channel }) => {
+      if (channel === "objectify_activity") {
+        try {
+          const body = Buffer.from(payload, "base64");
+          const cipher = createDecipheriv(
+            "aes-256-gcm",
+            key,
+            body.subarray(0, 12),
+          );
+          cipher.setAuthTag(body.subarray(-16));
+          const message = JSON.parse(
+            cipher.update(body.subarray(12, -16), "binary", "utf8") +
+              cipher.final("utf8"),
+          );
+          if (
+            message.instance !== instance &&
+            Math.abs(Date.now() - message.at) < 5000
+          )
+            activity?.(message.event);
+        } catch {
+          /* Ignore unauthenticated or malformed notifications. */
+        }
+        return;
+      }
       if (
         !payload ||
         payload.startsWith(instance) ||
@@ -134,7 +185,9 @@ export function postgres(options, direct) {
     });
     client
       .connect()
-      .then(() => client.query("LISTEN objectify_live"))
+      .then(() =>
+        client.query("LISTEN objectify_live; LISTEN objectify_activity"),
+      )
       .then(() => {
         if (!closed) onChange("sessions");
       })
@@ -147,6 +200,7 @@ export function postgres(options, direct) {
     limit: 4 * 1024 * 1024,
     write,
     listen,
+    broadcast,
     signal: (id) =>
       sql("SELECT pg_notify('objectify_live',?)").run(instance + id),
     bytes: async () =>

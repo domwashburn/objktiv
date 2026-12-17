@@ -1740,3 +1740,16 @@ $rail: #181925;
     }
   }
 }
+.board[data-readonly="true"] {
+  :global(.react-flow__handle) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .card,
+  .card * {
+    cursor: default;
+  }
+  .card button:not(:disabled) {
+    cursor: pointer;
+  }
+}

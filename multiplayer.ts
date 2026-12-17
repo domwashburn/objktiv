@@ -96,7 +96,11 @@ export class SharedProject {
     (await this.call<{ model: Model }>("version", { version: v.id })).model;
   download = () => this.call<{ model: Model; revision: number }>("download");
 }
+export type Participant = { email: string; role: ProjectRole; color: string };
 export type People = {
+  participants?: Participant[];
+  connections?: string[];
+  colors?: Record<string, string>;
   owner: string;
   members: { email: string; joined: number | null; role: InviteRole }[];
   online: string[];
@@ -106,6 +110,7 @@ export type LiveState = People & {
   role?: ProjectRole;
   discarded?: boolean;
   connected: boolean;
+  limited?: boolean;
   connectionError?: string;
   denied?: string;
   deleted?: boolean;

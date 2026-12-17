@@ -94,6 +94,12 @@ export type Obj = {
   image?: string;
   url?: string;
   collapsed?: boolean;
+  openSections?: Partial<
+    Record<
+      "fields" | "related" | "actions" | "views" | "attributes" | "roles",
+      boolean
+    >
+  >;
 };
 export type Link = {
   localName?: string;

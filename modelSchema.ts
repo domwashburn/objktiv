@@ -87,6 +87,16 @@ const object = v.object({
   image,
   url: optionalText,
   collapsed: v.optional(v.boolean()),
+  openSections: v.optional(
+    v.object({
+      fields: v.optional(v.boolean()),
+      related: v.optional(v.boolean()),
+      actions: v.optional(v.boolean()),
+      views: v.optional(v.boolean()),
+      attributes: v.optional(v.boolean()),
+      roles: v.optional(v.boolean()),
+    }),
+  ),
 });
 const link = v.object({
   id,

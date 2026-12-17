@@ -1,5 +1,14 @@
-import { ViewportPortal } from "@xyflow/react";
-import { memo, useRef, useState, useMemo, type PointerEvent } from "react";
+import type { Peer } from "../activity";
+import { changes, applyChanges } from "../changes";
+import { ViewportPortal, useStore } from "@xyflow/react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  type PointerEvent,
+} from "react";
 import { Plus } from "lucide-react";
 import { type Model } from "../model";
 import { minHeight, minWidth, resizeFrame, type Frame } from "../sections";
@@ -21,16 +30,17 @@ export const Frames = memo(function Frames({
   c,
   frames,
   destination,
-  zoom,
+  peers,
   hand,
 }: {
   preview: (m?: Model) => void;
   c: Context;
   frames: Frame[];
   destination?: string;
-  zoom: number;
+  peers: Peer[];
   hand: boolean;
 }) {
+  const zoom = useStore((st) => st.transform[2]);
   const [active, setActive] = useState("");
   const [renaming, rename] = useState<string>();
   const gesture = useRef<Gesture | null>(null);
@@ -88,14 +98,48 @@ export const Frames = memo(function Frames({
       );
     }
     preview(g.draft);
+    const next = g.draft.frames.find((t) => t.name === f.name)!;
+    c.room?.activity.update({
+      action: {
+        kind: "frame",
+        id: f.name,
+        x: next.x,
+        y: next.y,
+        width: next.width,
+        height: next.height,
+        resize: edge !== "move",
+        edge: edge !== "move" ? edge : undefined,
+        compact: zoom < 0.55,
+      },
+    });
   }
   function finish(save: boolean) {
+    const start = gesture.current?.start;
     const draft = gesture.current?.draft;
     gesture.current = null;
     if (!draft) return;
     preview(undefined);
-    if (save) c.update(draft);
+    c.room?.activity.update({ action: undefined });
+    if (save && start) {
+      try {
+        c.update(
+          start === c.m ? draft : applyChanges(c.m, changes(start, draft)),
+        );
+      } catch {
+        c.notify("This section changed during the drag. Try again.");
+      }
+    }
   }
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && gesture.current) {
+        event.preventDefault();
+        finish(false);
+      }
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [c.room]);
   const counts = useMemo(() => {
     const totals = new Map<string, number>();
     for (const o of c.m.objects)
@@ -106,6 +150,12 @@ export const Frames = memo(function Frames({
   return (
     <ViewportPortal>
       {frames.map((f) => {
+        const text = peers.find(
+          (p) =>
+            p.action?.kind === "text" &&
+            p.action.id === f.name &&
+            p.action.field === "section",
+        )?.action;
         const color = c.sectionColor(f.name);
         const count = counts.get(f.name) ?? 0;
         return (
@@ -140,8 +190,12 @@ export const Frames = memo(function Frames({
                 transform: "scale(" + scale + ")",
               }}
               onPointerDown={(e) => down(e, f, "move")}
-              onDoubleClick={() => rename(f.name)}
-              title="Drag section • Double-click to rename"
+              onDoubleClick={() => {
+                if (!c.readOnly) rename(f.name);
+              }}
+              title={
+                c.readOnly ? undefined : "Drag section • Double-click to rename"
+              }
             >
               <b />
               {renaming === f.name ? (
@@ -158,11 +212,11 @@ export const Frames = memo(function Frames({
                 />
               ) : (
                 <>
-                  <strong>{f.name}</strong>
+                  <strong>{text?.kind === "text" ? text.text : f.name}</strong>
                   <span>{count}</span>
                 </>
               )}
-              {zoom > 0.5 && (
+              {!c.readOnly && zoom > 0.5 && (
                 <button
                   title={"Add to " + f.name}
                   onPointerDown={(e) => e.stopPropagation()}

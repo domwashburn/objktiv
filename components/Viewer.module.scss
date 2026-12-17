@@ -5,10 +5,8 @@
   flex-direction: column;
   background: white;
   .bar,
-  .tabs,
   .badge,
-  .details header,
-  .card strong {
+  .details header {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -55,23 +53,6 @@
       height: 15px;
     }
   }
-  .tabs {
-    margin: 0 auto;
-    padding: 3px;
-    border-radius: 10px;
-    background: #f2f3f7;
-    gap: 4px;
-    color: $muted;
-    a {
-      padding: 7px 14px;
-    }
-    a[aria-current],
-    a:hover {
-      color: $ink;
-      background: white;
-      box-shadow: 0 1px 4px #23263815;
-    }
-  }
   .status {
     padding: 10px;
     background: #fff2d8;
@@ -83,76 +64,6 @@
     position: relative;
     display: flex;
     min-height: 0;
-  }
-  .map {
-    &[data-compact="true"] .card {
-      strong {
-        font-size: 29px;
-      }
-      span,
-      small {
-        display: none;
-      }
-    }
-    :global(.react-flow__handle) {
-      visibility: hidden;
-    }
-    :global(.react-flow__edge) {
-      cursor: pointer;
-    }
-    .empty {
-      position: absolute;
-      inset: 45% 0 auto;
-      color: $muted;
-      text-align: center;
-      pointer-events: none;
-    }
-  }
-  .card {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: stretch;
-    gap: 6px;
-    padding: 12px 16px;
-    width: 100%;
-    height: 100%;
-    text-align: left;
-    background: white;
-    box-shadow: $shadow;
-    border-radius: 14px;
-    border: 1px solid #dcdde6;
-    overflow: hidden;
-    pointer-events: auto;
-    &:hover,
-    &[aria-pressed="true"] {
-      border-color: var(--tone);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 18%, transparent);
-    }
-    strong {
-      font-size: 18px;
-      font-weight: 630;
-      letter-spacing: -0.5px;
-      svg {
-        color: var(--tone);
-        width: 24px;
-        height: 24px;
-      }
-    }
-    span,
-    strong {
-      flex: none;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    span {
-      font-size: 13px;
-    }
-    small {
-      font-weight: 560;
-      padding-top: 6px;
-      border-top: 1px solid $line;
-    }
   }
   .details {
     width: min(350px, 40vw);
@@ -196,49 +107,6 @@
       justify-content: center;
     }
   }
-  .list {
-    flex: 1;
-    overflow: auto;
-    padding: 20px;
-    input {
-      min-width: min(340px, 100%);
-      max-width: 100%;
-      margin-bottom: 16px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      line-height: 1.55;
-      text-align: left;
-      font-size: 13px;
-      th,
-      td {
-        padding: 12px;
-        min-width: 140px;
-        max-width: 360px;
-        overflow-wrap: anywhere;
-        vertical-align: top;
-        border-bottom: 1px solid $line;
-      }
-      th {
-        position: sticky;
-        top: 0;
-        background: #f6f7fb;
-        color: $muted;
-        font-weight: 550;
-      }
-      button {
-        text-align: left;
-        padding: 0;
-        color: $accent;
-        font-weight: 560;
-        white-space: normal;
-      }
-      tr[data-selected="true"] {
-        background: $wash;
-      }
-    }
-  }
   @media (max-width: 760px) {
     .bar {
       flex-wrap: wrap;
@@ -249,16 +117,6 @@
       }
       > a span {
         display: none;
-      }
-    }
-    .tabs {
-      order: 1;
-      width: 100%;
-      justify-content: center;
-      a {
-        flex: 1;
-        justify-content: center;
-        padding: 7px 4px;
       }
     }
     .details {
@@ -272,6 +130,27 @@
       padding: 12px 18px;
       background: white;
       box-shadow: $shadow;
+    }
+  }
+}
+.viewer.viewer .bar {
+  input[type="search"] {
+    margin-left: auto;
+    width: min(22vw, 220px);
+    min-width: 68px;
+    padding: 8px;
+    border: 1px solid $line;
+    border-radius: 8px;
+  }
+  @media (max-width: 650px) {
+    gap: 6px;
+    padding: 8px;
+    flex-wrap: wrap;
+    h1 {
+      max-width: 35vw;
+    }
+    > a span {
+      display: none;
     }
   }
 }

@@ -1,3 +1,4 @@
+import { fieldPreview, objectPreview } from "../activity";
 import { Items, Permissions } from "./RecordSections";
 import { Structure } from "./Structure";
 import {
@@ -1039,6 +1040,20 @@ export function RecordEditor({ c, request }: EditorProps) {
   const object = "name" in current ? current : undefined;
   const link = "label" in current ? current : undefined;
   const creating = request.kind === "create";
+  const activity = c.room?.activity;
+  const draft =
+    creating && id === initial.id && !c.recordSnapshot ? object : undefined;
+  useLayoutEffect(() => {
+    if (!activity) return;
+    activity.update({
+      action: draft ? objectPreview(draft) : { kind: "record", id },
+    });
+    return () => activity.update({ action: undefined });
+  }, [activity, id, draft]);
+  function resetField() {
+    if (activity?.editing(id))
+      activity.update({ action: { kind: "record", id } });
+  }
   const canStep = !(creating && id === initial.id);
   const order =
     request.kind === "edit" && request.order.includes(id)
@@ -1299,7 +1314,17 @@ export function RecordEditor({ c, request }: EditorProps) {
         ref={panel}
         aria-label={title}
         onKeyDown={keys}
+        onInputCapture={(e) => {
+          if (!draft) {
+            const action = fieldPreview(id, e.target);
+            if (action) activity?.update({ action });
+          }
+        }}
+        onKeyDownCapture={(e) => {
+          if (e.key === "Escape") resetField();
+        }}
         onBlurCapture={() => {
+          resetField();
           typing.current = null;
         }}
         onCancel={(e) => {

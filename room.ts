@@ -1,3 +1,4 @@
+import { Activity, type Packet } from "./activity";
 import type { Version } from "./projects";
 import type { Model } from "./model";
 import { applyChanges, changes, type Change } from "./changes";
@@ -11,6 +12,12 @@ import {
   type LiveState,
 } from "./multiplayer";
 type Frame =
+  | Packet
+  | {
+      type: "presence";
+      connections?: string[];
+      participants: NonNullable<People["participants"]>;
+    }
   | ({ type: "people" } & People)
   | { type: "role"; role: ProjectRole }
   | { type: "versions" | "retry" }
@@ -29,11 +36,58 @@ type Frame =
 // accepted revision so incoming edits can be applied underneath local work.
 export class Room extends SharedProject {
   state = empty;
+  // Keep the last preview visible through the 55 ms edit batch. The accepted
+  // revision clears it on every peer, including peers on another worker.
+  private previewSent = false;
+  activity = new Activity((data) => {
+    const socket = this.socket;
+    if (!this.state.connected || this.stopped) return;
+    if (
+      this.previewSent &&
+      !data.action &&
+      this.state.dirty &&
+      !this.state.conflict
+    )
+      data = { ...data, holding: true };
+    else this.previewSent = !!data.action;
+    if (this.http) {
+      this.queuedActivity = {
+        activity: data,
+        seq: ++this.activitySequence,
+        revision: this.revision,
+      };
+      void this.publishActivity();
+      return;
+    }
+    if (
+      !socket ||
+      socket.readyState !== WebSocket.OPEN ||
+      socket.bufferedAmount > 65536
+    )
+      return;
+    const message = JSON.stringify({ type: "activity", ...data });
+    // At most three UTF-8 bytes per UTF-16 code unit. Most cursor packets
+    // need no second allocation to check the wire size.
+    if (
+      message.length <= 1536 ||
+      new TextEncoder().encode(message).length <= 4608
+    )
+      socket.send(message);
+  });
   private listeners = new Set<() => void>();
   private socket?: WebSocket;
   private opening = false;
   private handshake?: number;
   private http?: string;
+  private stream?: AbortController;
+  private retryStream?: number;
+  private activitySequence = 0;
+  private queuedActivity?: {
+    activity: Packet["data"];
+    seq: number;
+    revision: number;
+  };
+  private publishing = 0;
   private stamp?: string;
   private polling?: AbortController;
   private reconnect?: number;
@@ -106,6 +160,7 @@ export class Room extends SharedProject {
     this.connect();
     return () => {
       this.stopped = true;
+      this.activity.reset();
       clearTimeout(this.reconnect);
       clearTimeout(this.handshake);
       clearTimeout(this.timer);
@@ -122,7 +177,120 @@ export class Room extends SharedProject {
   private resume = (e: PageTransitionEvent) => {
     if (e.persisted) this.connect();
   };
+  // Pointer motion and draft updates share the same bounded HTTP window.
+  // Bound concurrency, keep only the newest pending state, and let peers
+  // discard out-of-order packets by sequence number.
+  private async publishActivity() {
+    const next = this.queuedActivity;
+    if (
+      !next ||
+      !this.http ||
+      this.stopped ||
+      !this.state.connected ||
+      this.publishing >= 4
+    )
+      return;
+    this.queuedActivity = undefined;
+    this.publishing++;
+    try {
+      await request(
+        "sync",
+        {
+          id: this.id,
+          as: this.email,
+          client: this.http,
+          activity: next.activity,
+          seq: next.seq,
+          revision: next.revision,
+        },
+        AbortSignal.timeout(4000),
+      );
+    } catch {
+      // A transient preview should never interrupt a pending document edit.
+    } finally {
+      this.publishing--;
+      if (this.queuedActivity) void this.publishActivity();
+    }
+  }
+  private stopStream() {
+    this.stream?.abort();
+    this.stream = undefined;
+    clearTimeout(this.retryStream);
+    this.retryStream = undefined;
+    this.queuedActivity = undefined;
+  }
+  private async watchActivity() {
+    if (
+      !this.http ||
+      this.stopped ||
+      this.stream ||
+      this.retryStream !== undefined ||
+      !this.state.connected
+    )
+      return;
+    const controller = (this.stream = new AbortController());
+    let watchdog = window.setTimeout(() => controller.abort(), 10000);
+    let ready = false;
+    try {
+      const response = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: this.id,
+          as: this.email,
+          client: this.http,
+          revision: this.revision,
+          watch: true,
+        }),
+        signal: controller.signal,
+      });
+      if (
+        !response.ok ||
+        !response.body ||
+        !response.headers.get("Content-Type")?.includes("application/x-ndjson")
+      )
+        return;
+      const reader = response.body
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      let buffer = "";
+      while (this.stream === controller) {
+        const { done, value } = await reader.read();
+        if (done || controller.signal.aborted) break;
+        clearTimeout(watchdog);
+        watchdog = window.setTimeout(() => controller.abort(), 25000);
+        const lines = (buffer + value).split("\n");
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          if (!line) continue;
+          const frame = JSON.parse(line);
+          if (frame.type === "ready") {
+            ready = true;
+            this.notify({ limited: false });
+            this.activity.update({});
+          } else if (frame.type === "activity") this.receive(frame);
+        }
+      }
+    } catch {
+      // Renew an interrupted stream independently of long polling.
+    } finally {
+      clearTimeout(watchdog);
+      controller.abort();
+      if (this.stream === controller) {
+        this.stream = undefined;
+        if (!ready) this.notify({ limited: true });
+        this.retryStream = window.setTimeout(
+          () => {
+            this.retryStream = undefined;
+            void this.watchActivity();
+          },
+          ready ? 150 : 2500,
+        );
+      }
+    }
+  }
   private leave = () => {
+    this.stopStream();
     if (!this.http) return;
     this.polling?.abort();
     this.polling = undefined;
@@ -141,6 +309,8 @@ export class Room extends SharedProject {
     }).catch(() => {});
   };
   private disconnect = () => {
+    this.stopStream();
+    this.activity.reset();
     this.notify({ connected: false, online: [] });
     this.polling?.abort();
     this.polling = undefined;
@@ -154,6 +324,8 @@ export class Room extends SharedProject {
     const old = this.socket;
     this.socket = undefined;
     old?.close();
+    this.notify({ limited: false });
+    this.activity.reset();
     this.http ??= crypto.randomUUID();
     void this.poll();
   };
@@ -183,6 +355,13 @@ export class Room extends SharedProject {
       }
       let ready = false;
       this.handshake = window.setTimeout(this.fallback, 2500);
+      // An accepted upgrade may still be loading a large project. Give it
+      // time to deliver the initial snapshot before committing to HTTP.
+      socket.onopen = () => {
+        if (socket !== this.socket || this.stopped) return;
+        clearTimeout(this.handshake);
+        this.handshake = window.setTimeout(this.fallback, 10000);
+      };
       socket.onmessage = (e) => {
         if (socket !== this.socket || this.stopped) return;
         try {
@@ -238,6 +417,7 @@ export class Room extends SharedProject {
       if (controller.signal.aborted || this.stopped) return;
       this.stamp = result.stamp;
       for (const frame of result.frames) this.receive(frame);
+      void this.watchActivity();
     } catch (e) {
       if (controller.signal.aborted || this.stopped) return;
       this.tx = undefined;
@@ -258,7 +438,9 @@ export class Room extends SharedProject {
     if (!controller.signal.aborted) void this.poll();
   }
   private deny(message: string, deleted = false) {
+    this.stopStream();
     clearTimeout(this.timer);
+    this.activity.reset();
     this.model = this.acknowledged = undefined;
     this.recovery = undefined;
     this.pending = [];
@@ -277,10 +459,13 @@ export class Room extends SharedProject {
     });
   }
   private retry(error?: unknown) {
+    this.stopStream();
+    this.activity.reset();
     clearTimeout(this.reconnect);
     this.notify({
       connected: false,
       online: [],
+      participants: [],
       connectionError:
         error instanceof SharingError
           ? error.message
@@ -295,17 +480,47 @@ export class Room extends SharedProject {
   ) {
     this.pending = [];
     this.notify({ dirty: true, conflict: message });
+    this.activity.update({ action: undefined });
     this.persist();
   }
   private receive(frame: Frame) {
+    if (frame.type === "activity")
+      return this.activity.receive(frame, this.revision);
+    if (frame.type === "presence" || frame.type === "people") {
+      const participants = frame.participants ?? [];
+      const online = participants.map((p) => p.email);
+      this.activity.reconcile(
+        this.revision,
+        online,
+        frame.connections,
+        participants.filter((p) => p.role === "viewer").map((p) => p.email),
+      );
+      if (!this.activity.sharing) {
+        this.queuedActivity = undefined;
+        this.previewSent = false;
+      }
+      this.notify(
+        frame.type === "people"
+          ? {
+              owner: frame.owner,
+              members: frame.members,
+              online: frame.online,
+              participants,
+              colors: frame.colors,
+            }
+          : {
+              participants,
+              online,
+              colors: Object.fromEntries(
+                participants.map((p) => [p.email, p.color]),
+              ),
+            },
+      );
+      return;
+    }
     if (frame.type === "role") {
       if (frame.role === "viewer") this.view(this.acknowledged!);
       else this.notify({ role: frame.role, discarded: false });
-      return;
-    }
-    if (frame.type === "people") {
-      const { owner, members, online } = frame;
-      this.notify({ owner, members, online });
       return;
     }
     if (frame.type === "versions") {
@@ -347,6 +562,7 @@ export class Room extends SharedProject {
       frame.type === "snapshot" && frame.role ? frame.role : this.state.role;
     if (role === "viewer") {
       this.revision = frame.revision;
+      this.activity.reconcile(this.revision);
       this.delay = 350;
       this.view(server);
       return;
@@ -360,6 +576,7 @@ export class Room extends SharedProject {
       pending = this.recovery ?? changes(this.acknowledged!, this.model!);
     this.acknowledged = server;
     this.revision = frame.revision;
+    this.activity.reconcile(this.revision);
     this.delay = 350;
     if (own || frame.type === "snapshot") this.tx = undefined;
     if (!own && !this.state.conflict) {
@@ -400,6 +617,7 @@ export class Room extends SharedProject {
         model: this.model!,
       },
     });
+    if (own && !dirty && this.previewSent) this.activity.update({});
     if (dirty) this.schedule();
     else this.pending.splice(0).forEach((f) => f());
   }
@@ -408,6 +626,8 @@ export class Room extends SharedProject {
   private view(model: Model) {
     let discarded = this.state.discarded || this.state.dirty;
     if (this.state.role !== "viewer") {
+      this.activity.reset();
+      this.notify({ participants: [], colors: {}, online: [] });
       clearTimeout(this.timer);
       this.timer = undefined;
       this.tx = undefined;
@@ -423,6 +643,7 @@ export class Room extends SharedProject {
       ...empty,
       conflict: undefined,
       role: "viewer",
+      online: this.state.online,
       connected: true,
       discarded,
       project: { id: this.id, revision: this.revision, model },

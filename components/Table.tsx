@@ -1,3 +1,4 @@
+import { fieldPreview } from "../activity";
 import { flatten } from "../structure";
 import {
   Fragment,
@@ -1308,6 +1309,19 @@ function Grid({
         data-access={access}
         data-list={asList}
         ref={scroller}
+        onInputCapture={(e) => {
+          const id = (e.target as Element).closest<HTMLElement>(
+            "[data-path-record]",
+          )?.dataset.pathRecord;
+          if (id) {
+            const action = fieldPreview(id, e.target);
+            if (action) c.room?.activity.update({ action });
+          }
+        }}
+        onBlurCapture={(e) => {
+          if (fieldPreview("", e.target))
+            c.room?.activity.update({ action: undefined });
+        }}
       >
         {asList ? (
           <div className={s.sentences}>

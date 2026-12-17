@@ -1,5 +1,6 @@
+import { fieldPreview } from "../activity";
 import { Structure } from "./Structure";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   X,
   Focus,
@@ -43,12 +44,26 @@ export function Inspector(c: Context) {
     update({ ...m, links: m.links.map((a) => (a === l ? { ...a, ...p } : a)) });
   const name = (id: string) => m.objects.find((a) => a.id === id)?.name;
   const dup = m.objects.filter((t) => o && key(t) === key(o) && t !== o);
+  const activity = c.room?.activity;
+  useLayoutEffect(
+    () => () => {
+      if (activity?.editing(id)) activity.update({ action: undefined });
+    },
+    [activity, id],
+  );
   if (!o && !l) return null;
   const Icon = o ? icons[o.icon as keyof typeof icons] || icons.Box : Link2;
   return (
     <section
       className={s.panel}
       data-path-record={id}
+      onInputCapture={(e) => {
+        const action = fieldPreview(id, e.target);
+        if (action) activity?.update({ action });
+      }}
+      onBlurCapture={(e) => {
+        if (fieldPreview(id, e.target)) activity?.update({ action: undefined });
+      }}
       aria-label={o ? "Object inspector" : "Relationship inspector"}
     >
       <header>
@@ -90,6 +105,7 @@ export function Inspector(c: Context) {
               onFocus={(e) => {
                 if (/^New object \d+$/.test(o.name)) e.target.select();
               }}
+              data-preview="name"
               value={o.name}
               onChange={(e) => patch({ name: e.target.value })}
             />
@@ -137,6 +153,7 @@ export function Inspector(c: Context) {
             Definition
             <textarea
               placeholder="What is this object?"
+              data-preview="definition"
               value={o.definition}
               onChange={(e) => patch({ definition: e.target.value })}
             />
@@ -146,6 +163,7 @@ export function Inspector(c: Context) {
             <input
               placeholder="Create, edit, share"
               key={o.actions}
+              data-preview="actions"
               defaultValue={o.actions}
               onBlur={(e) => {
                 if (e.target.value !== o.actions)
@@ -165,6 +183,7 @@ export function Inspector(c: Context) {
             Views · one per line
             <textarea
               key={o.views}
+              data-preview="views"
               defaultValue={o.views}
               placeholder={"List\nDetail\nCalendar"}
               onBlur={(e) => {
@@ -304,6 +323,7 @@ export function Inspector(c: Context) {
             Relationship
             <input
               autoFocus
+              data-preview="label"
               value={l.label}
               onChange={(e) => wire({ label: e.target.value })}
             />

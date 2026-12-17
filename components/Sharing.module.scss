@@ -483,3 +483,123 @@ nav[data-multiplayer] button.accountButton {
     }
   }
 }
+.people:popover-open {
+  position: fixed;
+  inset: 60px 18px auto auto;
+  margin: 0;
+  padding: 18px;
+  color: $ink;
+  background: white;
+  border: 1px solid $line;
+  border-radius: 14px;
+  box-shadow: 0 12px 44px #18204520;
+  width: min(350px, 94vw);
+  max-height: 75dvh;
+  overflow: auto;
+  font-size: 13px;
+  strong {
+    font-size: 15px;
+  }
+  section h3 {
+    color: $muted;
+    font-size: 12px;
+    font-weight: 560;
+    margin: 16px 0 6px;
+  }
+  section > div {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 0;
+  }
+  span + span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  small {
+    margin-left: auto;
+    color: $muted;
+  }
+}
+button.peopleButton.peopleButton {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px;
+}
+@media (max-width: 850px) {
+  .peopleButton .stack .avatar:not(:first-child),
+  .peopleButton strong {
+    display: none;
+  }
+}
+.people:popover-open {
+  width: min(398px, 94vw);
+  button.follow.follow {
+    display: flex;
+    color: $accent;
+    background: $wash;
+    font-size: 12px;
+    font-weight: 560;
+    padding: 6px 8px;
+    gap: 4px;
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+    &:hover:not(:disabled),
+    &[aria-pressed="true"] {
+      color: white;
+      background: $accent;
+    }
+    &:disabled {
+      color: $muted;
+    }
+  }
+}
+button.followMenu.followMenu {
+  display: flex;
+  align-items: center;
+  padding: 7px 9px;
+  gap: 5px;
+  color: $accent;
+  background: $wash;
+  font-size: 12px;
+  font-weight: 600;
+  &:hover {
+    background: #e7deff;
+  }
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+.people .hint {
+  margin: 8px 0;
+  color: $muted;
+  line-height: 1.5;
+}
+@media (max-width: 1090px) {
+  button.followMenu.followMenu {
+    padding-inline: 6px;
+    svg {
+      display: none;
+    }
+  }
+}
+@media (max-width: 580px) {
+  nav button.peopleButton.peopleButton {
+    padding-inline: 2px;
+    span + span {
+      display: none;
+    }
+  }
+}
+.peopleTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}

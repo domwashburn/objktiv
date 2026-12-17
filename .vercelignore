@@ -35,6 +35,7 @@
 !collaboration/oauth.mjs
 !collaboration/postgres.mjs
 !collaboration/realtime.mjs
+!collaboration/activity.mjs
 !collaboration/security.mjs
 !collaboration/store.mjs
 !collaboration/verify-preview.mjs

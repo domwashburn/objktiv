@@ -402,6 +402,7 @@ export function application({
         return;
       }
       const result = await route(path.slice(5), body, req, res);
+      if (res.headersSent || res.destroyed) return;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(result));
       return;

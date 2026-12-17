@@ -134,7 +134,14 @@ const SnapshotDialogs = lazy(() =>
 export type Context = ReturnType<typeof useModel>;
 type EditorProject = Project & { welcome?: boolean; fitSections?: string[] };
 type Activate = (project: EditorProject | undefined) => void;
-function useModel(project: EditorProject, activate: Activate, room?: Room) {
+export function useModel(
+  project: EditorProject,
+  activate: Activate,
+  room?: Room,
+) {
+  const [following, follow] = useState("");
+  const [gather, setGather] = useState("");
+  const [spotlight, spotlightMe] = useState("");
   const [returnToProjects] = useState(
     () =>
       loginFlow() === "projects" ||
@@ -196,7 +203,9 @@ function useModel(project: EditorProject, activate: Activate, room?: Room) {
       return () => clearTimeout(timer);
     }
   }, [notice]);
-  const [m, set] = useState(project.model),
+  const [localModel, set] = useState(project.model),
+    readOnly = room?.state.role === "viewer",
+    m = readOnly ? project.model : localModel,
     [filter, filterBy] = useState(""),
     [query, find] = useState(""),
     [selected, select] = useState(""),
@@ -321,6 +330,7 @@ function useModel(project: EditorProject, activate: Activate, room?: Room) {
     future.length = 0;
   }
   function update(next: Model, drag = false) {
+    if (readOnly) return;
     if (!drag) begin();
     set(
       drag ||
@@ -561,6 +571,13 @@ function useModel(project: EditorProject, activate: Activate, room?: Room) {
   return {
     room,
     live,
+    readOnly,
+    following,
+    follow,
+    gather,
+    setGather,
+    spotlight,
+    spotlightMe,
     sharing,
     setSharing,
     share,
@@ -991,6 +1008,7 @@ function App({
           </button>
           {multiplayer && c.guide !== "welcome" && (
             <AccountButton
+              color={c.live.colors?.[email ?? ""]}
               email={email}
               open={email ? c.openLibrary : signIn}
             />

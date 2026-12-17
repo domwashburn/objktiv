@@ -200,6 +200,7 @@ export function Shortcuts({ close }: { close: () => void }) {
         "Filter sidebar": "/",
         "Rename in sidebar": "Double-click or F2",
         "Reorder sections": "Drag or Alt + ↑ / ↓",
+        "Laser pointer": "L",
         "Pan the canvas": "Hold Space + drag",
         "Fit diagram": "Shift + 1",
         "Isolate path": pathShortcut,

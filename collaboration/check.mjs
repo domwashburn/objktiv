@@ -221,8 +221,25 @@ try {
   console.log(
     "Owner verification, one-time codes, stable project link and email invitation passed",
   );
+  // A pending invite has no recipient. Even native pointer input on the
+  // canvas should produce no ephemeral writes while the owner is alone.
+  const solo = frames.length;
+  await a.locator(".react-flow__pane").evaluate((el) => {
+    for (let x = 0; x < 50; x++)
+      el.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: 440 + x,
+          clientY: 330,
+        }),
+      );
+  });
   await c.goto(url);
   await verify(c, "stranger@example.test");
+  expect(frames.slice(solo).filter((f) => f.type === "activity")).toHaveLength(
+    0,
+  );
+  console.log("Solo pointer sweep sent zero activity packets");
   await expect(c.getByRole("alert")).toContainText("invited");
   expect(await post(c, "versions", { id })).toBe(403);
   const socketAllowed = await c.evaluate(
@@ -281,6 +298,203 @@ try {
   await a.getByText("3 online").waitFor();
   await v.locator(".react-flow__edge").first().waitFor();
   await shot(v, "viewer");
+  await click(v, "People");
+  await expect(v.locator(":popover-open")).toContainText(editor);
+  await v.keyboard.press("Escape");
+  const fileCard = (p) =>
+    p
+      .locator(".react-flow__node")
+      .filter({ has: p.locator('header strong[title="File"]') })
+      .first();
+  const title = (p) => fileCard(p).locator("header strong");
+  const cardId = await fileCard(b).getAttribute("data-id");
+  const remote = v.locator('.react-flow__node[data-id="' + cardId + '"]');
+  const writes = () => frames.filter((f) => f.type === "edit").length;
+  const count = writes();
+  await title(b).hover();
+  const cursor = v.locator('[data-cursor="' + editor + '"]');
+  await expect(cursor).toBeVisible();
+  // Compare screen pixels with each canvas's own transform. The remote
+  // pointer stays anchored to the same model point across independent zoom.
+  const camera = (page) =>
+    page.locator(".react-flow__viewport").evaluate((node) => {
+      const origin = node.closest(".react-flow").getBoundingClientRect();
+      const t = new DOMMatrix(node.style.transform);
+      return { x: origin.x + t.e, y: origin.y + t.f, zoom: t.a };
+    });
+  const prior = await camera(v);
+  await v.getByTitle("Zoom in", { exact: true }).click();
+  await expect
+    .poll(async () => (await camera(v)).zoom)
+    .toBeGreaterThan(prior.zoom);
+  const coords = await title(b).boundingBox();
+  const px = Math.round(coords.x + coords.width / 2),
+    py = Math.round(coords.y + coords.height / 2);
+  await b.mouse.move(px, py);
+  const sender = await camera(b);
+  await expect
+    .poll(async () => {
+      const here = await camera(v);
+      const tip = await cursor.boundingBox();
+      return Math.hypot(
+        tip.x - here.x - ((px - sender.x) * here.zoom) / sender.zoom,
+        tip.y - here.y - ((py - sender.y) * here.zoom) / sender.zoom,
+      );
+    })
+    .toBeLessThan(0.5);
+  console.log("Zoom-independent WebSocket cursor placement passed");
+  await v.getByTitle("Zoom out", { exact: true }).click();
+  await expect
+    .poll(async () => (await camera(v)).zoom)
+    .toBeCloseTo(prior.zoom, 3);
+  const before = await remote.evaluate((n) => n.style.transform);
+  const bounds = await title(b).boundingBox();
+  await b.mouse.down();
+  await b.mouse.move(bounds.x + 100, bounds.y + 80, { steps: 6 });
+  await expect
+    .poll(() => remote.evaluate((n) => n.style.transform))
+    .not.toBe(before);
+  await b.keyboard.press("Escape");
+  await b.mouse.up();
+  await expect
+    .poll(() => remote.evaluate((n) => n.style.transform))
+    .toBe(before);
+  const section = b.locator('[data-section="Content"]');
+  const grip = section.getByTitle("Drag section • Double-click to rename");
+  await grip.hover();
+  await b.mouse.down();
+  const gripBox = await grip.boundingBox();
+  await b.mouse.move(gripBox.x + 50, gripBox.y + 45, { steps: 6 });
+  await expect
+    .poll(() => remote.evaluate((n) => n.style.transform))
+    .not.toBe(before);
+  await b.keyboard.press("Escape");
+  await b.mouse.up();
+  await expect
+    .poll(() => remote.evaluate((n) => n.style.transform))
+    .toBe(before);
+  await title(b).dblclick();
+  const draft = b.getByLabel("Object name", { exact: true });
+  const started = Date.now();
+  await draft.fill("Uncommitted name");
+  await expect(remote.locator("header strong")).toHaveText("Uncommitted name");
+  console.log(
+    "Inline preview observed after",
+    Date.now() - started,
+    "ms (includes Playwright polling)",
+  );
+  await draft.press("Escape");
+  await expect(remote.locator("header strong")).toHaveText("File");
+  expect(writes()).toBe(count);
+  // Hold the confirmed edit back while pointer activity continues. No
+  // transient frame may clear the draft or rewind the cursor during the save.
+  await title(b).dblclick();
+  await draft.fill("Saving name");
+  await expect(remote.locator("header strong")).toHaveText("Saving name");
+  await b.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data !== "string" || JSON.parse(data).type !== "edit")
+        return send.call(this, data);
+      window.releaseEdit = () => {
+        WebSocket.prototype.send = send;
+        send.call(this, data);
+      };
+    };
+  });
+  await draft.press("Enter");
+  await b.waitForFunction(() => !!window.releaseEdit);
+  const priorTip = await cursor.evaluate((el) => el.style.translate);
+  await b.mouse.move(px + 90, py + 45, { steps: 8 });
+  await expect
+    .poll(() => cursor.evaluate((el) => el.style.translate))
+    .not.toBe(priorTip);
+  await expect(remote.locator("header strong")).toHaveText("Saving name");
+  await b.evaluate(() => window.releaseEdit());
+  await synced(b);
+  await expect(remote.locator("header strong")).toHaveAttribute(
+    "title",
+    "Saving name",
+  );
+  await b
+    .locator('.react-flow__node[data-id="' + cardId + '"] header strong')
+    .dblclick();
+  await draft.fill("File");
+  await draft.press("Enter");
+  await synced(b);
+  await expect(remote.locator("header strong")).toHaveAttribute(
+    "title",
+    "File",
+  );
+  expect(writes()).toBe(count + 2);
+  console.log("Cursor kept moving through an outstanding draft commit");
+  const actions = fileCard(b).getByRole("button", {
+    name: "Actions",
+    exact: true,
+  });
+  await actions.click();
+  await expect(
+    remote.locator(
+      '[data-group="actions"] button[aria-label="Actions"][aria-expanded]',
+    ),
+  ).toHaveAttribute("aria-expanded", "true");
+  await v.reload();
+  await expect(
+    remote.locator(
+      '[data-group="actions"] button[aria-label="Actions"][aria-expanded]',
+    ),
+  ).toHaveAttribute("aria-expanded", "true");
+  await actions.click();
+  await synced(b);
+  await b.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value) => {
+          window.link = value;
+        },
+      },
+    }),
+  );
+  await title(b).click();
+  await b.getByRole("button", { name: "Copy link to selection" }).waitFor();
+  await b.keyboard.press("Control+l");
+  const direct = await b.evaluate(() => window.link);
+  expect(direct).toBe(url + "#object=" + encodeURIComponent(cardId));
+  await v.goto(direct);
+  await v.reload();
+  await expect(v.getByRole("region", { name: "Details" })).toContainText(
+    "File",
+  );
+  await click(v, "Close details");
+  await v.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value) => {
+          window.link = value;
+        },
+      },
+    }),
+  );
+  await click(v, "Copy link to view");
+  const viewLink = await v.evaluate(() => window.link);
+  expect(viewLink).toContain("#view=");
+  await v.goto(url + "#view=100,200,1.25");
+  await expect(v.getByTitle("Reset to 100%")).toHaveText("125%");
+  await v.goto(viewLink);
+  const zoom = Number(
+    new URLSearchParams(new URL(viewLink).hash.slice(1))
+      .get("view")
+      .split(",")[2],
+  );
+  await expect(v.getByTitle("Reset to 100%")).toHaveText(
+    Math.round(zoom * 100) + "%",
+  );
+  await v.goto(url);
+  await v.reload();
+  await viewOnly();
+  console.log(
+    "Live cursors, drag and text cancellation, saved expansion and direct links passed",
+  );
   await click(v, "View File");
   await v.getByRole("region", { name: "Details" }).waitFor();
   await shot(v, "viewer-details");
@@ -288,18 +502,18 @@ try {
   await click(v, "Exit isolate path");
   await click(v, "Close details");
   await v.setViewportSize({ width: 375, height: 740 });
-  await expect(
-    v.getByRole("button", { name: "View File", exact: true }),
-  ).toBeInViewport({ ratio: 0.8 });
+  await expect(v.locator("[data-live-board]")).toBeInViewport({ ratio: 0.8 });
   await shot(v, "viewer-mobile");
   await v.setViewportSize({ width: 1350, height: 845 });
-  await tab(v, "Agents");
+  await expect(v.getByRole("link", { name: /^(Table|Agents)$/ })).toHaveCount(
+    0,
+  );
   await viewOnly();
-  await tab(v, "Table");
+
   await viewOnly();
   await v.getByRole("searchbox").fill("file");
   await expect(
-    v.getByRole("button", { name: "File", exact: true }),
+    v.getByRole("button", { name: "View File", exact: true }),
   ).toBeVisible();
   await v.getByRole("searchbox").clear();
   await v.keyboard.press("Control+Alt+s");
@@ -347,7 +561,7 @@ try {
                 ],
               }),
             );
-          } else {
+          } else if (frame.type === "role") {
             clearTimeout(timeout);
             socket.close();
             resolve(frame);
@@ -365,10 +579,10 @@ try {
   await expect(v.getByRole("article")).toContainText("Shared · Viewer");
   await click(v, "Open shared File management");
   await viewOnly();
-  await tab(v, "Table");
+
   await a.getByText("3 online").waitFor();
   console.log(
-    "Viewer invite, pending role changes, private membership, live map, table, agents and write restrictions passed",
+    "Viewer invite, pending role changes, private membership, shared canvas and write restrictions passed",
   );
   await shot(a, "share");
   await a.setViewportSize({ width: 375, height: 740 });
@@ -431,15 +645,19 @@ try {
   await expect(names(a).nth(1)).toHaveValue("Editor change");
   await expect(names(b).first()).toHaveValue("Owner change");
   await expect(
-    v.getByRole("button", { name: "Owner change", exact: true }),
+    v.getByRole("button", { name: "View Owner change", exact: true }),
   ).toBeVisible();
   await synced(a);
   await synced(b);
-  expect(frames.length).toBeGreaterThanOrEqual(2);
+  expect(frames.filter((f) => f.type === "edit").length).toBeGreaterThanOrEqual(
+    2,
+  );
   expect(frames.every((f) => JSON.stringify(f).length < 1000)).toBe(true);
   console.log(
     "Concurrent edits merged, edit bytes:",
-    frames.map((f) => JSON.stringify(f).length),
+    frames
+      .filter((f) => f.type === "edit")
+      .map((f) => JSON.stringify(f).length),
   );
   // Keep the editor open while a different field is committed remotely.
   await names(a).first().hover();
@@ -467,6 +685,7 @@ try {
   await b.evaluate(() => {
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type !== "edit") return send.call(this, data);
       WebSocket.prototype.send = send;
       window.releaseEdit = () => send.call(this, data);
     };
@@ -519,7 +738,8 @@ try {
   // it should rebase on top of an unrelated update made by the owner.
   await b.evaluate(() => {
     const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function () {
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type !== "edit") return send.call(this, data);
       WebSocket.prototype.send = send;
       window.interrupted = true;
     };
@@ -565,10 +785,11 @@ try {
   await v.reload();
   await viewOnly();
   await expect(
-    v.getByRole("button", { name: "While disconnected", exact: true }),
+    v.getByRole("button", { name: "View While disconnected", exact: true }),
   ).toBeVisible();
   await click(a, "Share");
   await manageViewer("Make editor");
+  await tab(v, "Table");
   await synced(v);
   await name(v, 5, "Promoted editor");
   await synced(v);
@@ -576,16 +797,18 @@ try {
   await manageViewer("Make viewer");
   await viewOnly();
   await expect(
-    v.getByRole("button", { name: "Promoted editor", exact: true }),
+    v.getByRole("button", { name: "View Promoted editor", exact: true }),
   ).toBeVisible();
   expect(await post(v, "save-version", { id })).toBe(403);
   // If an editor loses access while offline, no buffered change can be
   // committed on reconnect or after a later promotion.
   await manageViewer("Make editor");
+  await tab(v, "Table");
   await synced(v);
   await v.evaluate(() => {
     const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function () {
+    WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type !== "edit") return send.call(this, data);
       WebSocket.prototype.send = send;
       window.delayedViewerEdit = true;
     };
@@ -600,6 +823,7 @@ try {
   await viewOnly();
   await expect(v.getByRole("alert")).toContainText("Unsent edits");
   await manageViewer("Make editor");
+  await tab(v, "Table");
   await synced(v);
   await expect(names(v).nth(5)).toHaveValue("Promoted editor");
   await expect(names(a).nth(5)).toHaveValue("Promoted editor");
@@ -668,9 +892,14 @@ try {
       console.log(
         name,
         p.url(),
-        (await p.locator("body").innerText()).slice(-430),
+        (
+          await p
+            .locator("body")
+            .innerText({ timeout: 1000 })
+            .catch(() => "Page unavailable")
+        ).slice(-430),
       );
-      await shot(p, "error-" + name);
+      await shot(p, "error-" + name).catch(() => {});
     }
   throw e;
 } finally {

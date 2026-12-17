@@ -1,3 +1,9 @@
+import { CanvasLink } from "./CanvasLink";
+import { Cursors, framePreview } from "./Live";
+import { LaserLayer } from "./Laser";
+import { Presentation, OffscreenEdits } from "./Presentation";
+import { fieldPreview, objectPreview, useActivity } from "../activity";
+import { identityColor } from "../identity";
 import { ports } from "./routing";
 import { rememberViewport } from "../workspace";
 import { TraceContext, edgeTypes, buildWires, routeWires } from "./Wires";
@@ -31,6 +37,7 @@ import {
   ChevronDown,
   ChevronUp,
   Ellipsis,
+  Crosshair,
   MousePointer2,
   Hand,
   Workflow,
@@ -61,6 +68,7 @@ function Card({ data: d }: any) {
   const trace = useContext(TraceContext);
   const endpoint =
     trace && (trace.source === d.o.id || trace.target === d.o.id);
+  const readOnly = d.context.readOnly;
   const o: Obj = d.o,
     Icon = icons[o.icon as keyof typeof icons] || icons.Box;
   const tiny = useStore((st) => st.transform[2] < 0.55);
@@ -87,10 +95,16 @@ function Card({ data: d }: any) {
     <div
       className={s.card}
       data-connect-id={d.finishNew ? undefined : o.id}
+      style={
+        {
+          "--c": d.color,
+          "--line": trace?.color,
+          boxShadow: d.highlight ? "0 0 0 2px " + d.highlight : undefined,
+        } as any
+      }
       data-collapsed={!!o.collapsed}
       data-compact={tiny}
       data-trace={trace ? (endpoint ? "endpoint" : "muted") : undefined}
-      style={{ "--c": d.color, "--line": trace?.color } as any}
     >
       <Handle type="source" id="in" position={Position.Top} />
       <Handle type="source" id="left" position={Position.Left} />
@@ -107,41 +121,57 @@ function Card({ data: d }: any) {
         {d.field === "name" ? (
           edit("name")
         ) : (
-          <strong title={o.name}>{o.name || "Untitled"}</strong>
+          <strong title={o.name}>
+            {d.text?.field === "name" ? d.text.text : o.name || "Untitled"}
+          </strong>
+        )}
+        {!readOnly && (
+          <button
+            title={"Expand " + o.name}
+            className={s.cardExpand}
+            onClick={() => d.expand(o.id)}
+          >
+            <Maximize />
+          </button>
         )}
         <button
-          title={"Expand " + o.name}
-          className={s.cardExpand}
-          onClick={() => d.expand(o.id)}
+          aria-label={readOnly ? "View " + o.name : undefined}
+          title="Object details"
+          onClick={() => d.select(o.id)}
         >
-          <Maximize />
-        </button>
-        <button title="Object details" onClick={() => d.select(o.id)}>
           <Ellipsis />
         </button>
-        <button
-          title="Toggle details"
-          onClick={(e) => {
-            e.stopPropagation();
-            d.patch(o.id, { collapsed: !o.collapsed });
-          }}
-        >
-          {o.collapsed || tiny ? <ChevronDown /> : <ChevronUp />}
-        </button>
+        {!readOnly && (
+          <button
+            title="Toggle details"
+            onClick={(e) => {
+              e.stopPropagation();
+              d.patch(o.id, { collapsed: !o.collapsed });
+            }}
+          >
+            {o.collapsed || tiny ? <ChevronDown /> : <ChevronUp />}
+          </button>
+        )}
       </header>
       {!o.collapsed && !tiny && (
         <>
           <p
             data-field="definition"
-            title={o.definition || "Double-click to define this object"}
+            title={
+              o.definition ||
+              (readOnly ? undefined : "Double-click to define this object")
+            }
           >
             {d.field === "definition"
               ? edit("definition")
-              : o.definition || "Add a definition…"}
+              : d.text?.field === "definition"
+                ? d.text.text
+                : o.definition || (readOnly ? "" : "Add a definition…")}
           </p>
           <CardSections
             c={d.context}
             o={o}
+            previewText={d.text}
             active={d.field}
             input={edit}
             request={d.request}
@@ -159,21 +189,48 @@ function Card({ data: d }: any) {
         type="source"
         id="out"
         position={Position.Bottom}
-        title="Drag to connect"
+        title={readOnly ? undefined : "Drag to connect"}
       />
     </div>
   );
 }
 const nodeTypes = { card: Card };
+function ZoomPercent() {
+  const percentage = useStore((st) => Math.round(st.transform[2] * 100));
+  return <>{percentage}%</>;
+}
 function Board(c: Context) {
   const { update, patch, select, selected, focus } = c;
+  const channel = c.room?.activity;
+  const peers = useActivity(channel);
+  const drags = useActivity(channel, "drags");
+  const readOnly = c.readOnly;
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (!channel) return;
+    const clear = () =>
+      channel.update({
+        cursor: undefined,
+        action: undefined,
+        selected: undefined,
+      });
+    const blur = () => channel.update({ cursor: undefined });
+    window.addEventListener("blur", blur);
+    return () => {
+      clear();
+      window.removeEventListener("blur", blur);
+    };
+  }, [channel]);
+  useEffect(() => {
+    channel?.update({ selected: selected || undefined });
+  }, [channel, selected, c.live.connected]);
   const [preview, setPreview] = useState<Model>();
   const [draft, stage] = useState<Obj>();
   const [entry, request] = useState<GrantRequest>();
   const opening = useRef("");
   const [heights, setHeights] = useState(() => new Map<string, number>());
   const measure = useCallback((id: string, extra: number) => {
-    if (extra > 0) opening.current = id;
+    if (extra > 0 && !c.room) opening.current = id;
     setHeights((old) => {
       if ((old.get(id) ?? 0) === extra) return old;
       const next = new Map(old);
@@ -183,18 +240,27 @@ function Board(c: Context) {
     });
   }, []);
   const m = preview ?? c.m;
+  const display = useMemo(
+    () => preview ?? framePreview(c.m, drags),
+    [preview, c.m, drags],
+  );
   const visible = useMemo(() => {
     if (draft) return [...c.visible, draft];
-    if (!preview) return c.visible;
+    if (display === c.m) return c.visible;
     const ids = new Set(c.visible.map((o) => o.id));
-    return preview.objects.filter((o) => ids.has(o.id));
-  }, [preview, c.visible, draft]);
+    return display.objects.filter((o) => ids.has(o.id));
+  }, [display, c.visible, draft]);
   const rf = useReactFlow(),
-    zoom = useStore((st) => st.transform[2]);
+    compact = useStore((st) => st.transform[2] < 0.55);
+  const [laser, setLaser] = useState(false);
+  useEffect(() => {
+    if (laser)
+      return () => channel?.update({ laser: false, cursor: undefined });
+  }, [laser, channel]);
   const [hand, pan] = useState(false);
   const [term, search] = useState("");
   const [space, hold] = useState(false);
-  const panning = hand || space;
+  const panning = !laser && (hand || space);
   const scope = JSON.stringify([c.filter, c.query]);
   const initialScope = useRef(c.session.scope);
   const restore = useRef(
@@ -206,7 +272,7 @@ function Board(c: Context) {
   );
   const [hovered, hover] = useState("");
   const [drop, setDrop] = useState<any>();
-  const compact = zoom < 0.55;
+
   const [editing, setEditing] = useState<{ id: string; field: string }>();
   const pending = useRef<number | undefined>(undefined);
   const cancel = () => window.clearTimeout(pending.current);
@@ -221,10 +287,12 @@ function Board(c: Context) {
   const edit = useCallback(
     (id?: string, field = "name") => {
       cancel();
+      if (readOnly) return;
+      if (!id) channel?.update({ action: undefined });
       if (id) select("");
       setEditing(id ? { id, field } : undefined);
     },
-    [select],
+    [select, readOnly, channel],
   );
 
   const [drag, setDrag] = useState<{
@@ -251,8 +319,8 @@ function Board(c: Context) {
     const ids = new Map(m.objects.map((o) => [o.id, first.get(key(o))?.id]));
     return {
       ...expandedLayout(
-        separate(uniqueCards, m.frames, compact),
-        m.frames,
+        separate(uniqueCards, display.frames, compact),
+        display.frames,
         compact,
         heights,
       ),
@@ -260,7 +328,14 @@ function Board(c: Context) {
       uniqueCards,
       resolve: (id: string) => ids.get(id),
     };
-  }, [visible, m.objects, m.frames, compact, heights]);
+  }, [visible, m.objects, display.frames, compact, heights]);
+  const remote = useMemo(() => {
+    const positions = new Map<string, { x: number; y: number }>();
+    for (const { action: a } of drags)
+      if (a?.kind === "move" && a.id !== drag?.id && a.id !== editing?.id)
+        positions.set(a.id, { x: a.x, y: a.y });
+    return positions;
+  }, [drags, drag?.id, editing?.id]);
   const baseNodes = useMemo(
     () =>
       objs.map((o) => ({
@@ -272,6 +347,12 @@ function Board(c: Context) {
         data: {
           o,
           color: c.color(o),
+          text: peers.find(
+            (p) => p.action?.kind === "text" && p.action.id === o.id,
+          )?.action,
+          highlight: peers
+            .filter((p) => p.selected === o.id || p.action?.id === o.id)
+            .map((p) => c.live.colors?.[p.email] ?? identityColor(p.email))[0],
           patch,
           expand: c.expand,
           context: c,
@@ -298,7 +379,7 @@ function Board(c: Context) {
           count: counts.get(key(o)),
         },
       })),
-    [objs, compact, selected, counts, c, editing, edit],
+    [objs, compact, selected, counts, c, editing, edit, peers],
   );
   const byId = useMemo(() => new Map(objs.map((o) => [o.id, o])), [objs]);
   const moving = drag && byId.get(drag.id);
@@ -306,21 +387,27 @@ function Board(c: Context) {
     drag && moving
       ? dragSection(displayFrames, moving, drag.position, compact)
       : undefined;
-  const nodes = drag
-    ? baseNodes.map((n) =>
-        n.id === drag.id
-          ? {
-              ...n,
-              data: { ...n.data, destination },
-              position: drag.position,
-              dragging: true,
-              zIndex: 100,
-            }
-          : n,
-      )
-    : baseNodes;
+  // Keep card data and unaffected nodes referentially stable across
+  // animation frames. Incident wires consume these same displayed positions.
+  const nodes = useMemo(() => {
+    if (!drag && !remote.size) return baseNodes;
+    return baseNodes.map((n) => {
+      if (drag && n.id === drag.id)
+        return {
+          ...n,
+          data: { ...n.data, destination },
+          position: drag.position,
+          dragging: true,
+          zIndex: 100,
+        };
+      const position = remote.get(n.id);
+      return position ? { ...n, position } : n;
+    });
+  }, [baseNodes, drag, destination, remote]);
   function commit(id: string, position: { x: number; y: number }) {
     setDrag(undefined);
+    channel?.update({ action: undefined });
+    if (cancelled.current || readOnly) return;
     const object = objs.find((o) => o.id === id);
     if (!object || !Number.isFinite(position.x + position.y)) return;
     const y = savedY(position.y, id);
@@ -357,7 +444,7 @@ function Board(c: Context) {
         {
           hover,
           open,
-          edit,
+          edit: readOnly ? undefined : edit,
           editing,
           finish: (l, label) => {
             edit();
@@ -379,7 +466,36 @@ function Board(c: Context) {
   // Only reroute incident links during pointer movement. Recheck all
   // obstacles once on drop, when the model positions are committed.
   const previewEdges = useMemo(() => {
-    if (!moving || !drag) return edges;
+    if (!moving || !drag) {
+      if (!peers.length) return edges;
+      const obstacles = objs.map((o) =>
+        remote.has(o.id) ? { ...o, ...remote.get(o.id) } : o,
+      );
+      const targets = new Map(obstacles.map((o) => [o.id, o]));
+      return edges.map((edge) => {
+        const a = peers.find(
+          (p) =>
+            p.action?.kind === "text" &&
+            p.action.field === "label" &&
+            p.action.id === edge.id,
+        )?.action;
+        const label = a?.kind === "text" ? a.text : edge.label;
+        if (!remote.has(edge.source) && !remote.has(edge.target))
+          return label === edge.label ? edge : { ...edge, label };
+        const [sourceHandle, targetHandle] = ports(
+          targets.get(edge.source)!,
+          targets.get(edge.target)!,
+          compact,
+        );
+        return {
+          ...edge,
+          label,
+          sourceHandle,
+          targetHandle,
+          data: { ...edge.data, obs: obstacles, plan: undefined, slots: {} },
+        };
+      });
+    }
     const current = { ...moving, ...drag.position };
     const obstacles = objs.map((o) => (o === moving ? current : o));
     return edges.map((edge) => {
@@ -401,13 +517,17 @@ function Board(c: Context) {
         },
       };
     });
-  }, [edges, drag, moving, objs, byId, compact]);
+  }, [edges, drag, moving, objs, byId, compact, peers, remote]);
   const aligned = drag && moving && objs.filter((o) => o !== moving);
   const guideY =
     drag && moving && drag.position.y + cardHeight(moving, compact) / 2;
   const w =
       innerWidth -
-      (c.side && innerWidth > 800 ? (innerWidth <= 1000 ? 210 : 236) : 0),
+      (!readOnly && c.side && innerWidth > 800
+        ? innerWidth <= 1000
+          ? 210
+          : 236
+        : 0),
     z = Math.min(
       1.1,
       Math.max(0.56, (w - 54) / 1104),
@@ -522,6 +642,13 @@ function Board(c: Context) {
     initialScope.current = scope;
     if (focus || (!changed && restore.current)) return;
     if (
+      c.room &&
+      /^#(object|view)=/.test(location.hash) &&
+      !c.filter &&
+      !c.query
+    )
+      return;
+    if (
       changed ||
       innerWidth < 680 ||
       c.filter ||
@@ -534,7 +661,44 @@ function Board(c: Context) {
   }, [scope, c.reset]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (
+        e.defaultPrevented ||
+        document.querySelector("dialog[open],:popover-open")
+      )
+        return;
+      if (e.key === "Escape" && (laser || c.following || c.spotlight)) {
+        e.preventDefault();
+        if (laser) setLaser(false);
+        else if (c.following) c.follow("");
+        else c.spotlightMe("");
+        return;
+      }
+      if (
+        e.key.toLowerCase() === "l" &&
+        !e.repeat &&
+        !e.isComposing &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !drag &&
+        !drop &&
+        !(e.target as HTMLElement).closest(
+          "input,textarea,select,[contenteditable=true]",
+        )
+      ) {
+        e.preventDefault();
+        cancel();
+        pan(false);
+        setLaser((value) => !value);
+        return;
+      }
+      if (e.key === "Escape" && drag) {
+        cancelled.current = true;
+        setDrag(undefined);
+        channel?.update({ action: undefined });
+        return;
+      }
       if (e.key === "Escape" && drop) {
         e.preventDefault();
         setDrop(null);
@@ -615,20 +779,113 @@ function Board(c: Context) {
         color: edge.style.stroke,
       };
   }, [connections, hovered, selected, drag, preview, editing]);
+  function broadcastText(target: EventTarget) {
+    if (
+      !channel ||
+      readOnly ||
+      !(
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement
+      ) ||
+      !board.current?.contains(target) ||
+      target.type === "search"
+    )
+      return;
+    const id = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+    const frame =
+      target.closest<HTMLElement>("[data-section]")?.dataset.section;
+    const field = target.closest<HTMLElement>("[data-field]")?.dataset.field;
+    const key = frame ?? id ?? editing?.id;
+    if (key && draft?.id === key) {
+      channel.update({
+        action: objectPreview(byId.get(key) ?? draft, target.value),
+      });
+      return;
+    }
+    if (key)
+      channel.update({
+        action: {
+          kind: "text",
+          id: key,
+          field:
+            fieldPreview(key, target)?.field ??
+            (frame
+              ? "section"
+              : (field ?? (editing?.id === key ? editing.field : "row"))),
+          text:
+            target.value.length > 768
+              ? target.value.slice(0, 767) + "…"
+              : target.value,
+        },
+      });
+  }
   const collapsed = objs.every((o) => o.collapsed);
   return (
     <div
       ref={board}
       className={s.board}
+      data-live-board={c.room ? "" : undefined}
+      data-readonly={readOnly}
+      onPointerDownCapture={(e) => {
+        if (
+          c.following &&
+          !laser &&
+          !(e.target as Element).closest("[data-presentation]")
+        )
+          c.follow("");
+      }}
+      onPointerMoveCapture={
+        channel
+          ? (e) => {
+              if (!channel.sharing) return;
+              channel.update({
+                laser:
+                  laser &&
+                  (e.target as Element).hasAttribute("data-laser-surface"),
+                cursor: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
+              });
+            }
+          : undefined
+      }
+      onPointerLeave={() => channel?.update({ cursor: undefined })}
+      onFocusCapture={(e) => broadcastText(e.target)}
+      onInputCapture={(e) => broadcastText(e.target)}
+      onKeyDownCapture={(e) => {
+        if (
+          (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) &&
+          !e.nativeEvent.isComposing &&
+          (e.target as Element).matches("textarea,input")
+        )
+          channel?.update({ action: undefined });
+      }}
+      onBlurCapture={(e) => {
+        if (e.target.matches("input,textarea"))
+          channel?.update({ action: undefined });
+      }}
+      onClickCapture={(e) => {
+        if (
+          c.room &&
+          !readOnly &&
+          (e.target as Element).closest("[aria-expanded]")
+        )
+          opening.current =
+            (e.target as Element).closest<HTMLElement>(".react-flow__node")
+              ?.dataset.id ?? "";
+      }}
       data-pan={panning}
       onDoubleClick={(e) => {
-        if (!(e.target as Element).classList.contains("react-flow__pane"))
+        if (
+          readOnly ||
+          !(e.target as Element).classList.contains("react-flow__pane")
+        )
           return;
         const point = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         const o = draftObject(c.m, "", {
           position: { x: point.x, y: savedY(point.y - 95) },
         });
-        stage({ ...o, name: "New object " + nextNumber(c.m) });
+        const next = { ...o, name: "New object " + nextNumber(c.m) };
+        stage(next);
+        channel?.update({ action: objectPreview(next) });
         edit(o.id);
       }}
     >
@@ -640,12 +897,15 @@ function Board(c: Context) {
           edges={previewEdges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
+          onMoveStart={(event) => {
+            if (event && c.following) c.follow("");
+          }}
           onMove={(_, v) => {
             c.session.viewport = v;
             c.session.narrow = innerWidth < 680;
           }}
           onMoveEnd={(_, v) => {
-            if (!c.filter && !c.query && !c.guide)
+            if (!c.following && !c.filter && !c.query && !c.guide)
               rememberViewport(c.projectId, v);
           }}
           defaultViewport={
@@ -659,26 +919,38 @@ function Board(c: Context) {
           maxZoom={2}
           connectionRadius={26}
           connectionMode={ConnectionMode.Loose}
-          nodesDraggable={!panning}
+          nodesConnectable={!readOnly}
+          nodesDraggable={!readOnly && !panning}
           selectNodesOnDrag={false}
-          panOnDrag={panning || [1, 2]}
+          panOnDrag={readOnly || panning || [1, 2]}
           panOnScroll
-          selectionOnDrag={!panning}
+          selectionOnDrag={!readOnly && !panning}
           zoomOnScroll={false}
           panActivationKeyCode={null}
           zoomOnDoubleClick={false}
           deleteKeyCode={null}
           autoPanOnNodeDrag={false}
           onNodesChange={(changes) => {
+            if (readOnly) return;
             for (const change of changes) {
               if (change.type !== "position" || !change.position) continue;
-              if (change.dragging)
-                setDrag({
-                  id: change.id,
-                  position: snap(objs, change.id, change.position, zoom),
+              if (change.dragging) {
+                if (cancelled.current) continue;
+                const position = snap(
+                  objs,
+                  change.id,
+                  change.position,
+                  rf.getZoom(),
+                );
+                setDrag({ id: change.id, position });
+                channel?.update({
+                  action: { kind: "move", id: change.id, ...position },
                 });
-              else
-                commit(change.id, snap(objs, change.id, change.position, zoom));
+              } else
+                commit(
+                  change.id,
+                  snap(objs, change.id, change.position, rf.getZoom()),
+                );
             }
           }}
 
@@ -687,6 +959,7 @@ function Board(c: Context) {
               open(n.id);
           }}
           onNodeDoubleClick={(e, n) => {
+            if (readOnly) return;
             const target = e.target as Element;
             if (target.closest('[data-field="permissions"]')) {
               cancel();
@@ -699,19 +972,33 @@ function Board(c: Context) {
               );
           }}
           onEdgeClick={(_, edge) => open(edge.id)}
-          onEdgeDoubleClick={(_, edge) => edit(edge.id, "label")}
-          onNodeDragStart={cancel}
+          onEdgeDoubleClick={
+            readOnly ? undefined : (_, edge) => edit(edge.id, "label")
+          }
+          onNodeDragStart={() => {
+            cancelled.current = false;
+            cancel();
+          }}
           onPaneClick={() => {
             cancel();
             select("");
             setDrop(null);
           }}
-          onConnect={(p) =>
-            p.sourceHandle === "in"
-              ? c.connect(p.target, p.source)
-              : c.connect(p.source, p.target)
+          onConnectStart={(_, p) => {
+            if (p.nodeId && !readOnly)
+              channel?.update({ action: { kind: "connect", id: p.nodeId } });
+          }}
+          onConnect={
+            readOnly
+              ? undefined
+              : (p) =>
+                  p.sourceHandle === "in"
+                    ? c.connect(p.target, p.source)
+                    : c.connect(p.source, p.target)
           }
           onConnectEnd={(e, state) => {
+            channel?.update({ action: undefined });
+            if (readOnly) return;
             if (!state.isValid && state.fromNode) {
               const t = "changedTouches" in e ? e.changedTouches[0] : e;
               const x = t.clientX,
@@ -743,13 +1030,14 @@ function Board(c: Context) {
           }}
           attributionPosition="bottom-right"
         >
+          {channel && <Cursors c={c} byId={byId} />}
           <Frames
             preview={setPreview}
             c={c}
             frames={frames}
             destination={destination}
-            zoom={zoom}
-            hand={panning}
+            peers={peers}
+            hand={readOnly || panning}
           />
           {drag && aligned && guideY !== undefined && (
             <ViewportPortal>
@@ -759,7 +1047,7 @@ function Board(c: Context) {
                   style={{
                     left: drag.position.x + cardWidth / 2,
                     top: drag.position.y - 2500,
-                    width: 1 / zoom,
+                    width: 1 / rf.getZoom(),
                     height: 5000,
                   }}
                 />
@@ -773,7 +1061,7 @@ function Board(c: Context) {
                     top: guideY,
                     left: drag.position.x - 2500,
                     width: 5000,
-                    height: 1 / zoom,
+                    height: 1 / rf.getZoom(),
                   }}
                 />
               )}
@@ -782,6 +1070,13 @@ function Board(c: Context) {
           <Background gap={20} size={1.3} color="#d2d2cd" />
         </ReactFlow>
       </TraceContext.Provider>
+      {channel && (
+        <>
+          <Presentation c={c} />
+          <OffscreenEdits c={c} byId={byId} />
+        </>
+      )}
+      <LaserLayer active={laser} channel={channel} />
       {entry && (
         <GrantEditor c={c} request={entry} close={() => request(undefined)} />
       )}
@@ -817,6 +1112,8 @@ function Board(c: Context) {
                 Clear filters
               </button>
             </>
+          ) : readOnly ? (
+            <strong>Empty canvas</strong>
           ) : (
             <>
               <Box />
@@ -891,9 +1188,12 @@ function Board(c: Context) {
       <div className={s.tools}>
         <button
           title="Select"
-          aria-pressed={!panning}
-          className={!panning ? s.active : ""}
-          onClick={() => pan(false)}
+          aria-pressed={!panning && !laser}
+          className={!panning && !laser ? s.active : ""}
+          onClick={() => {
+            pan(false);
+            setLaser(false);
+          }}
         >
           <MousePointer2 />
         </button>
@@ -901,33 +1201,57 @@ function Board(c: Context) {
           title="Pan"
           aria-pressed={panning}
           className={panning ? s.active : ""}
-          onClick={() => pan(true)}
+          onClick={() => {
+            pan(true);
+            setLaser(false);
+          }}
         >
           <Hand />
         </button>
-        <i />
         <button
-          title="Arrange top down"
+          title="Laser pointer (L)"
+          aria-label="Laser pointer"
+          aria-keyshortcuts="L"
+          aria-pressed={laser}
+          className={laser ? s.active : ""}
           onClick={() => {
-            const next = layout(m);
-            update(next);
-            setTimeout(() => fit(next.frames, next.objects), 100);
+            cancel();
+            pan(false);
+            setLaser(!laser);
           }}
         >
-          <Workflow />
-          <span>Arrange</span>
+          <Crosshair />
         </button>
-        <button
-          title="Collapse or expand all"
-          onClick={() =>
-            update({
-              ...m,
-              objects: m.objects.map((o) => ({ ...o, collapsed: !collapsed })),
-            })
-          }
-        >
-          {collapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
-        </button>
+        {!readOnly && (
+          <>
+            <i />
+            <button
+              title="Arrange top down"
+              onClick={() => {
+                const next = layout(m);
+                update(next);
+                setTimeout(() => fit(next.frames, next.objects), 100);
+              }}
+            >
+              <Workflow />
+              <span>Arrange</span>
+            </button>
+            <button
+              title="Collapse or expand all"
+              onClick={() =>
+                update({
+                  ...m,
+                  objects: m.objects.map((o) => ({
+                    ...o,
+                    collapsed: !collapsed,
+                  })),
+                })
+              }
+            >
+              {collapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            </button>
+          </>
+        )}
         <button
           title="Transit view"
           aria-label="Transit view"
@@ -943,11 +1267,12 @@ function Board(c: Context) {
         </button>
       </div>
       <div className={s.zoom}>
+        {c.room && <CanvasLink c={c} />}
         <button title="Zoom out" onClick={() => rf.zoomOut()}>
           <Minus />
         </button>
         <button title="Reset to 100%" onClick={() => rf.zoomTo(1)}>
-          {Math.round(zoom * 100)}%
+          <ZoomPercent />
         </button>
         <button title="Zoom in" onClick={() => rf.zoomIn()}>
           <Plus />

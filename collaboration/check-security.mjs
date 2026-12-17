@@ -1,3 +1,6 @@
+import "./check-motion.mjs";
+import { identityColors, identityInk } from "../identity.ts";
+import { validatedActivity } from "./activity.mjs";
 import { strict as assert } from "node:assert";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -11,6 +14,130 @@ import { neonConnection } from "./postgres.mjs";
 import { application } from "./app.mjs";
 import { sqlite } from "./sqlite.mjs";
 import { temporaryDatabase, testStore } from "./test-db.mjs";
+
+for (let size = 5; size <= 10; size++) {
+  const group = Array.from(
+    { length: size },
+    (_, i) => "person" + i + "@example.test",
+  );
+  const colors = identityColors(group);
+  assert.deepEqual(colors, identityColors(group.reverse()));
+  assert.equal(new Set(Object.values(colors)).size, size);
+  for (const color of Object.values(colors)) {
+    const [r, g, b] = color
+      .slice(1)
+      .match(/../g)
+      .map((s) => parseInt(s, 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    assert.ok(
+      (identityInk(color) === "#fff"
+        ? 1.05 / (lum + 0.05)
+        : (lum + 0.05) / 0.05) >= 4.5,
+    );
+  }
+}
+{
+  const data = {
+    camera: { x: 2, y: 3, zoom: 1 },
+    gather: "countdown",
+    spotlight: randomUUID(),
+    motion: {
+      sent: 15,
+      points: [
+        [0, 1, 1, 1],
+        [15, 2, 3, 1],
+      ],
+    },
+  };
+  const pointer = {
+    cursor: { x: 2, y: 3 },
+    camera: { x: 9, y: 4, zoom: 1 },
+    pointerMotion: {
+      sent: 15,
+      points: [
+        [0, 1, 2, 0],
+        [15, 2, 3, 0],
+      ],
+    },
+  };
+  assert.deepEqual(validatedActivity(pointer, undefined, "viewer"), pointer);
+  assert.deepEqual(
+    validatedActivity({ holding: true }, undefined, "viewer"),
+    {},
+  );
+  assert.deepEqual(validatedActivity({ holding: true }, undefined, "editor"), {
+    holding: true,
+  });
+  const resize = {
+    kind: "frame",
+    id: "example",
+    x: 1,
+    y: 2,
+    width: 500,
+    height: 330,
+    compact: false,
+    resize: true,
+    edge: "nw",
+  };
+  assert.deepEqual(
+    validatedActivity({ ...pointer, action: resize }, undefined, "editor"),
+    { ...pointer, action: resize },
+  );
+  assert.equal(
+    validatedActivity(
+      { action: { ...resize, edge: "bogus" } },
+      undefined,
+      "editor",
+    ).action.edge,
+    undefined,
+  );
+  assert.deepEqual(
+    validatedActivity({ ...pointer, action: resize }, undefined, "viewer"),
+    pointer,
+  );
+  for (const points of [
+    [[15, 2, 3, 1]],
+    [[15, 9, 4, 0]],
+    [[16, 2, 3, 0]],
+    [
+      [0, Infinity, 3, 0],
+      [15, 2, 3, 0],
+    ],
+    Array(9).fill([15, 2, 3, 0]),
+  ])
+    assert.equal(
+      validatedActivity(
+        { ...pointer, pointerMotion: { sent: 15, points } },
+        undefined,
+        "editor",
+      ).pointerMotion,
+      undefined,
+    );
+  assert.deepEqual(validatedActivity(data, undefined, "editor"), data);
+  assert.equal(validatedActivity(data, undefined, "viewer").gather, undefined);
+  for (const points of [
+    [[0, 0, 0, 1]],
+    [
+      [15, 1, 1, 1],
+      [15, 2, 3, 1],
+    ],
+    [[16, 2, 3, 1]],
+    Array(9).fill([15, 2, 3, 1]),
+  ]) {
+    assert.equal(
+      validatedActivity(
+        { ...data, motion: { sent: 15, points } },
+        undefined,
+        "editor",
+      ).motion,
+      undefined,
+    );
+  }
+}
+console.log(
+  "Collaborator colors, contrast, Gather roles and bounded motion samples passed",
+);
 
 // No inherited credentials or mail transport in this process.
 for (const name of Object.keys(process.env))
@@ -34,6 +161,18 @@ assert.match(
 );
 assert.match(hostedHeaders["X-Robots-Tag"], /\bnoindex\b/);
 const config = JSON.parse(await readFile("vercel.json", "utf8"));
+// Vercel traces .mjs but the original .ts files must also be shipped
+// for the native Node loader used by API modules.
+const included = config.functions["api/server.mjs"].includeFiles
+  .slice(1, -1)
+  .split(",");
+for (const name of [
+  "changes.ts",
+  "identity.ts",
+  "modelSchema.ts",
+  "collaboration/countRanges.ts",
+])
+  assert(included.includes(name), "Missing server module " + name);
 const deployed = Object.fromEntries(
   config.headers
     .find((rule) => rule.source === "/(.*)")
@@ -181,7 +320,19 @@ const model = {
     columns: [],
   },
 };
+let membershipReads = 0,
+  notifications = 0;
 async function start(store, index) {
+  const sql = store.sql,
+    broadcast = store.broadcast;
+  store.sql = (query) => {
+    if (query.includes("FROM presence l JOIN sessions")) membershipReads++;
+    return sql(query);
+  };
+  store.broadcast = async (event) => {
+    notifications++;
+    await broadcast?.(event);
+  };
   const port = 24000 + Math.floor(Math.random() * 16000);
   const origin = "http://127.0.0.1:" + port;
   const app = application({ store, origin });
@@ -309,6 +460,71 @@ try {
   await frame(edit, (m) => m.type === "snapshot");
   const live = ws(a, admin);
   await frame(live, (m) => m.type === "snapshot");
+  const moving = frame(edit, (m) => m.type === "activity");
+  live.send(
+    JSON.stringify({
+      type: "activity",
+      email: reader,
+      cursor: { x: 9, y: -3 },
+      camera: { x: 0, y: 0, zoom: 400 },
+      spotlight: "invalid",
+      action: { kind: "move", id: "missing", x: 0, y: 1 },
+    }),
+  );
+  const pointer = await moving;
+  assert.equal(pointer.email, owner);
+  assert.deepEqual(pointer.data, { cursor: { x: 9, y: -3 } });
+  membershipReads = notifications = 0;
+  for (let x = 1; x <= 10; x++) {
+    const delivered = frame(
+      edit,
+      (m) => m.type === "activity" && m.data.cursor?.x === x,
+    );
+    const pointerMotion = { sent: x * 72, points: [[x * 72, x, 4, 0]] };
+    live.send(
+      JSON.stringify({ type: "activity", cursor: { x, y: 4 }, pointerMotion }),
+    );
+    assert.deepEqual((await delivered).data.pointerMotion, pointerMotion);
+  }
+  console.log(
+    "10 cursor packets,",
+    membershipReads,
+    "membership reads,",
+    notifications,
+    "cross-worker notifications",
+  );
+  assert.ok(membershipReads < 5);
+  assert.equal(notifications, pg ? 10 : 0);
+  if (pg) {
+    const store = stores[0];
+    const send = store.broadcast;
+    const slow = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    store.broadcast = async (packet) => {
+      if (packet.data.cursor?.x === 11) {
+        started.resolve();
+        await slow.promise;
+      }
+      await send(packet);
+    };
+    const old = frame(edit, (m) => m.data?.cursor?.x === 11);
+    const fresh = frame(edit, (m) => m.data?.cursor?.x === 12);
+    live.send(JSON.stringify({ type: "activity", cursor: { x: 11, y: 3 } }));
+    await started.promise;
+    live.send(JSON.stringify({ type: "activity", cursor: { x: 12, y: 3 } }));
+    try {
+      const newer = await fresh;
+      slow.resolve();
+      assert.ok(newer.seq > (await old).seq);
+      console.log(
+        "A stalled cross-worker notification did not block a fresh position",
+      );
+    } finally {
+      slow.resolve();
+      store.broadcast = send;
+    }
+  }
+  assert.equal((await stores[0].load(id)).revision, 1);
   const received = frame(edit, (m) => m.revision === 2);
   write(live, 1, "Private", "Team");
   assert.equal((await received).type, "edit");
@@ -322,6 +538,28 @@ try {
     200,
   );
   await demoted;
+  const passive = frame(live, (m) => m.type === "activity");
+  edit.send(
+    JSON.stringify({
+      type: "activity",
+      cursor: { x: 1, y: 2 },
+      laser: true,
+      camera: { x: 21, y: 19, zoom: 1.5 },
+      action: {
+        kind: "create",
+        id: randomUUID(),
+        x: 2,
+        y: 8,
+        name: "blocked",
+        definition: "",
+      },
+    }),
+  );
+  assert.deepEqual((await passive).data, {
+    cursor: { x: 1, y: 2 },
+    laser: true,
+    camera: { x: 21, y: 19, zoom: 1.5 },
+  });
   const denied = frame(edit, (m) => m.type === "role");
   write(edit, 3, "Edited", "Blocked");
   assert.equal((await denied).role, "viewer");
@@ -329,6 +567,58 @@ try {
   const read = { id, client, as: reader, revision: 3 };
   const view = await (await post(b, "sync", read, guest)).json();
   assert.equal(view.frames[0].role, "viewer");
+  const previewWatch = await post(b, "sync", { ...read, watch: true }, guest);
+  assert.equal(previewWatch.status, 200);
+  const stream = previewWatch.body
+    .pipeThrough(new TextDecoderStream())
+    .getReader();
+  const line = async () => {
+    let buffer = "";
+    while (!buffer.includes("\n")) {
+      const chunk = await stream.read();
+      assert(!chunk.done);
+      buffer += chunk.value;
+    }
+    return JSON.parse(buffer.split("\n")[0]);
+  };
+  assert.equal((await line()).type, "ready");
+  const sender = { id, client: randomUUID(), as: owner, revision: 3 };
+  await (await post(a, "sync", sender, admin)).json();
+  const publish = {
+    ...sender,
+    seq: 1,
+    activity: { cursor: { x: 72, y: -25 }, email: reader },
+  };
+  assert.equal((await post(a, "sync", publish, admin)).status, 200);
+  const previewUpdate = await line();
+  assert.equal(previewUpdate.email, owner);
+  assert.deepEqual(previewUpdate.data, { cursor: { x: 72, y: -25 } });
+  assert.equal((await stores[0].load(id)).revision, 3);
+  const viaFallback = frame(
+    live,
+    (m) => m.type === "activity" && m.email === reader,
+  );
+  assert.equal(
+    (
+      await post(
+        b,
+        "sync",
+        {
+          ...read,
+          seq: 2,
+          activity: {
+            cursor: { x: 9, y: 4 },
+            action: { kind: "record", id: "missing" },
+          },
+        },
+        guest,
+      )
+    ).status,
+    200,
+  );
+  assert.deepEqual((await viaFallback).data, { cursor: { x: 9, y: 4 } });
+  await stream.cancel();
+  await post(a, "sync", { ...sender, leave: true }, admin);
   assert.equal(
     view.frames.some((f) => f.type === "people"),
     false,
@@ -368,6 +658,14 @@ try {
     200,
   );
   assert.equal((await closed)[0], 4403);
+  assert.equal(
+    (await post(b, "sync", { ...read, watch: true }, guest)).status,
+    403,
+  );
+  assert.equal(
+    (await post(b, "sync", { ...read, seq: 3, activity: {} }, guest)).status,
+    403,
+  );
   assert.equal((await post(b, "access", { id }, guest)).status, 403);
   assert.equal((await stores[0].load(id)).model.title, "Edited");
   // Keep the first model open for the logout test. Retire another model

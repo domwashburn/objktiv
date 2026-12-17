@@ -86,6 +86,13 @@ function Verify({
         flow,
         path: location.pathname,
       });
+      if (flow === "join" && location.hash)
+        try {
+          sessionStorage.setItem(
+            "objectify.link." + location.pathname,
+            location.hash.slice(1),
+          );
+        } catch {}
       location.assign(url);
     });
   }
